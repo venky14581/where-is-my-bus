@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something new for students, drivers or the transport office
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who is it for
+      multiple: true
+      options:
+        - Students
+        - Drivers
+        - Transport office
+        - Parents
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What is hard or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like

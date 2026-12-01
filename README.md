@@ -1,7 +1,54 @@
 # Where Is My Bus
 
+[![CI](https://github.com/venky14581/where-is-my-bus/actions/workflows/ci.yml/badge.svg)](https://github.com/venky14581/where-is-my-bus/actions/workflows/ci.yml)
+![Flutter](https://img.shields.io/badge/Flutter-3.38%2B-02569B?logo=flutter)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Firebase](https://img.shields.io/badge/Firebase-emulators-FFCA28?logo=firebase&logoColor=black)
+
 Live college bus tracking for Amrita Coimbatore day scholars. The driver's
-phone is the only tracker. 
+phone is the only tracker: no GPS hardware on the buses.
+
+## Features
+
+**Students (Flutter app)**
+
+- Live map of their bus on the road path, with an arrival time for their own
+  stop that learns from past trips, and a "leave home now" reminder
+- Alerts when the bus starts, is near the stop, or is running late, plus
+  office announcements
+- Digital bus pass with a rotating QR code
+- Missed-bus help: other college buses they may ride, with a held seat
+- Evening seat booking, crowding levels and a "Not riding today" switch
+- SOS button and a "Share my trip" link a parent can open without signing in
+- English and Tamil
+
+**Drivers (same app, driver mode)**
+
+- Sign in with a driver ID and PIN, start and end a trip; tracking keeps
+  running in the background with the screen off
+- Scan student passes and guest tickets
+
+**Transport office (React dashboard)**
+
+- Live map of the whole fleet, with SOS and safety alerts as they happen
+- Buses, routes and stops, drivers, passes, fares, announcements
+- Reports on tracking health, punctuality, ridership and guest bookings,
+  each downloadable as CSV, and a replay of any past trip
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  D[Driver phone<br/>Flutter app] -- GPS every second --> RTDB[(Realtime Database<br/>live/busId)]
+  RTDB --> S[Student app<br/>live map + arrival time]
+  RTDB --> O[Office dashboard<br/>React + Leaflet]
+  D -- trips, stop times, scans --> FS[(Firestore)]
+  S <-- passes, bookings, SOS --> FS
+  O <-- buses, routes, reports --> FS
+  FS --> F[Cloud Functions<br/>alerts, bookings, reports]
+  F -- push --> S
+  ML[ml/train.py<br/>learned segment times] --> FS
+```
 
 | Folder | What |
 | --- | --- |
@@ -10,9 +57,14 @@ phone is the only tracker.
 | `functions/` | Cloud Functions (TypeScript): alerts and announcements |
 | `firestore.rules`, `database.rules.json` | Security rules |
 | `data/` | Routes, buses and route access (`base-data.json`), and road paths from OSRM |
+| `ml/` | Arrival-time model trained on past trips (Python) |
 | `scripts/seed-emulators.mjs` | Loads demo accounts and `data/` into the local emulators |
 | `scripts/simulate-bus.mjs` | Moves a bus along its route in the emulators (`npm run simulate-bus`) |
-| `tests/rules/` | Security-rules tests |
+| `tests/rules/`, `tests/e2e/` | Security-rules tests and end-to-end tests on the emulators |
+| `docs/modules/` | What each of the 13 modules does and how it was tested |
+| `docs/pilot/` | Connecting a real Firebase project and running the pilot |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Requirements
 

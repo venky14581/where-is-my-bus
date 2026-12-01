@@ -239,6 +239,7 @@ a.stat:hover { border-color: color-mix(in srgb, var(--primary) 35%, var(--border
 
 /* Reports, safety alerts, the parent's shared trip */
 .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
+.csv-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin: .75rem 0 .25rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: .4rem; border-bottom: 1px solid var(--border); }
 .tab { border: 0; background: transparent; color: var(--muted); padding: .6rem 1rem; border-radius: 10px 10px 0 0; font-weight: 500; }
 .tab:hover { color: var(--text); background: var(--surface-2); }
