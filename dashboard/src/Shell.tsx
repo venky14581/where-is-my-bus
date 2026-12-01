@@ -1,21 +1,23 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { BusIcon } from './BusIcon';
 import { NavIcon } from './NavIcon';
-import { LiveMapPage } from './pages/LiveMapPage';
-import { BusesPage } from './pages/BusesPage';
-import { RoutesPage } from './pages/RoutesPage';
-import { DriversPage } from './pages/DriversPage';
-import { PassesPage } from './pages/PassesPage';
-import { AnnouncementsPage } from './pages/AnnouncementsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { SafetyPage } from './pages/SafetyPage';
 import { useOpenAlerts } from './data/safetyAlerts';
 import { LiveAlerts } from './LiveAlerts';
-import { TripHistoryPage } from './pages/TripHistoryPage';
-import { PublicTransportPage } from './pages/PublicTransportPage';
+
+// Each page loads on first visit, so the map, charts and forms are not all in the first download.
+const LiveMapPage = lazy(() => import('./pages/LiveMapPage').then((m) => ({ default: m.LiveMapPage })));
+const BusesPage = lazy(() => import('./pages/BusesPage').then((m) => ({ default: m.BusesPage })));
+const RoutesPage = lazy(() => import('./pages/RoutesPage').then((m) => ({ default: m.RoutesPage })));
+const DriversPage = lazy(() => import('./pages/DriversPage').then((m) => ({ default: m.DriversPage })));
+const PassesPage = lazy(() => import('./pages/PassesPage').then((m) => ({ default: m.PassesPage })));
+const AnnouncementsPage = lazy(() => import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SafetyPage = lazy(() => import('./pages/SafetyPage').then((m) => ({ default: m.SafetyPage })));
+const TripHistoryPage = lazy(() => import('./pages/TripHistoryPage').then((m) => ({ default: m.TripHistoryPage })));
+const PublicTransportPage = lazy(() => import('./pages/PublicTransportPage').then((m) => ({ default: m.PublicTransportPage })));
 
 const pages = [
   { path: 'map', label: 'Live map', render: () => <LiveMapPage /> },
@@ -86,7 +88,9 @@ export function Shell({ name }: { name: string }) {
             {path !== 'safety' && <a href="#/safety">See safety alerts</a>}
           </div>
         )}
-        <main className="content" key={page.path}>{page.render()}</main>
+        <main className="content" key={page.path}>
+          <Suspense fallback={<div className="centered-small" aria-busy="true"><span className="spinner" /></div>}>{page.render()}</Suspense>
+        </main>
       </div>
     </div>
   );

@@ -1,0 +1,43 @@
+name: Bug report
+description: Something in the app, dashboard or functions does not work as it should
+labels: [bug]
+body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where
+      options:
+        - Student app
+        - Driver app
+        - Office dashboard
+        - Parent share page
+        - Cloud Functions / alerts
+        - Scripts or setup
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in as driver DRV001
+        2. Tap Start Trip
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and environment
+      placeholder: "Pixel 7, Android 15, emulators / Chrome 131, real project"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Do not paste passwords, PINs, tokens or students' personal details.

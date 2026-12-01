@@ -3,6 +3,7 @@ import { BarChart } from '../BarChart';
 import { SERIES_COLOURS } from '../lib/colours';
 import { byName, useBuses, useRoutes } from '../data/baseData';
 import { campusToday, useReportData } from '../data/reportData';
+import { csvFileName, downloadCsv, type CsvCell } from '../lib/csv';
 import {
   ON_TIME_MINUTES,
   dateRange,
@@ -28,6 +29,22 @@ type Tab = (typeof TABS)[number]['id'];
 const percent = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
 const minutes = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : ''}${x} min`);
 const shortDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const share = (x: number | null) => (x === null ? null : Math.round(x * 100));
+const tripName = (direction: string) => (direction === 'toCampus' ? 'morning' : 'evening');
+
+/** Downloads a table as CSV, named after the report and the period shown. */
+function CsvButton({ name, period, rows, label = 'Download CSV' }: {
+  name: string;
+  period: string;
+  rows: () => CsvCell[][];
+  label?: string;
+}) {
+  return (
+    <button className="ghost csv-button" onClick={() => downloadCsv(csvFileName(name, period), rows())}>
+      {label}
+    </button>
+  );
+}
 
 /** Punctuality, ridership, guest bookings and route suggestions over recent days. */
 export function ReportsPage() {
@@ -40,6 +57,7 @@ export function ReportsPage() {
   const buses = useBuses().data;
   const routes: ReportRoute[] = useMemo(() => routesRaw.slice().sort(byName), [routesRaw]);
   const routeName = (id: string) => routes.find((r) => r.id === id)?.name ?? id;
+  const period = `${from}-to-${to}`;
 
   return (
     <section className="page">
@@ -69,10 +87,10 @@ export function ReportsPage() {
         <p className="muted">No trips recorded in this period.</p>
       ) : (
         <>
-          {tab === 'tracking' && <Tracking data={data} routes={routes} routeName={routeName} busNumber={(id) => buses.find((b) => b.id === id)?.number ?? id} />}
-          {tab === 'punctuality' && <Punctuality data={data} routes={routes} />}
-          {tab === 'ridership' && <Ridership data={data} routes={routes} routeName={routeName} />}
-          {tab === 'guests' && <Guests data={data} routes={routes} routeName={routeName} today={today} />}
+          {tab === 'tracking' && <Tracking data={data} routes={routes} routeName={routeName} period={period} busNumber={(id) => buses.find((b) => b.id === id)?.number ?? id} />}
+          {tab === 'punctuality' && <Punctuality data={data} routes={routes} period={period} />}
+          {tab === 'ridership' && <Ridership data={data} routes={routes} routeName={routeName} period={period} />}
+          {tab === 'guests' && <Guests data={data} routes={routes} routeName={routeName} today={today} period={period} />}
           {tab === 'suggestions' && (
             <Suggestions data={data} routes={routes} routeName={routeName} capacityOf={(id) => buses.find((b) => b.id === id)?.capacity ?? 0} />
           )}
@@ -84,11 +102,12 @@ export function ReportsPage() {
 
 type Data = ReturnType<typeof useReportData>;
 
-function Tracking({ data, routes, routeName, busNumber }: {
+function Tracking({ data, routes, routeName, busNumber, period }: {
   data: Data;
   routes: ReportRoute[];
   routeName: (id: string) => string;
   busNumber: (id: string) => string;
+  period: string;
 }) {
   const health = useMemo(() => trackingHealth(data.trips, routes), [data.trips, routes]);
   const labels = useMemo(() => health.days.map((d) => shortDate(d.date)), [health.days]);
@@ -103,6 +122,12 @@ function Tracking({ data, routes, routeName, busNumber }: {
         A stop missed on most trips is probably placed off the road; scattered gaps point at a phone that stopped sending.
       </p>
       <BarChart labels={labels} series={series} yTitle="Stops recorded (%)" label="Share of stops recorded per day" />
+      <div className="csv-row">
+        <CsvButton name="tracking" period={period} label="Download every trip (CSV)" rows={() => [
+          ['Date', 'Bus', 'Route', 'Trip', 'Stops recorded', 'Stops expected', 'Missing stops'],
+          ...health.rows.map((r) => [r.date, busNumber(r.busId), routeName(r.routeId), tripName(r.direction), r.recorded, r.expected, r.missing.join('; ')]),
+        ]} />
+      </div>
       <table className="table">
         <thead><tr><th>Date</th><th>Trips</th><th>Every stop recorded</th><th>Stops recorded</th></tr></thead>
         <tbody>
@@ -146,7 +171,7 @@ function Tracking({ data, routes, routeName, busNumber }: {
   );
 }
 
-function Punctuality({ data, routes }: { data: Data; routes: ReportRoute[] }) {
+function Punctuality({ data, routes, period }: { data: Data; routes: ReportRoute[]; period: string }) {
   const rows = useMemo(() => punctuality(data.trips, routes), [data.trips, routes]);
   const labels = useMemo(() => rows.map((r) => r.routeName), [rows]);
   const series = useMemo(() => [{ label: 'Average minutes late', values: rows.map((r) => r.averageLateMinutes ?? 0), colour: SERIES_COLOURS[0] }], [rows]);
@@ -154,6 +179,12 @@ function Punctuality({ data, routes }: { data: Data; routes: ReportRoute[] }) {
     <>
       <p className="muted">Morning trips: arrival at campus against the timetable. On time means no more than {ON_TIME_MINUTES} minutes late.</p>
       <BarChart labels={labels} series={series} yTitle="Minutes late at campus" label="Average minutes late at campus per route" />
+      <div className="csv-row">
+        <CsvButton name="punctuality" period={period} rows={() => [
+          ['Route', 'Trips', 'Average minutes late', 'On time (%)', 'Worst minutes late'],
+          ...rows.map((r) => [r.routeName, r.trips, r.averageLateMinutes, share(r.onTimeShare), r.worstLateMinutes]),
+        ]} />
+      </div>
       <table className="table">
         <thead><tr><th>Route</th><th>Trips</th><th>Average</th><th>On time</th><th>Worst</th></tr></thead>
         <tbody>
@@ -169,7 +200,7 @@ function Punctuality({ data, routes }: { data: Data; routes: ReportRoute[] }) {
   );
 }
 
-function Ridership({ data, routes, routeName }: { data: Data; routes: ReportRoute[]; routeName: (id: string) => string }) {
+function Ridership({ data, routes, routeName, period }: { data: Data; routes: ReportRoute[]; routeName: (id: string) => string; period: string }) {
   const days = useMemo(() => ridershipByDay(data.trips), [data.trips]);
   const stops = useMemo(() => ridershipByStop(data.trips, routes), [data.trips, routes]);
   const dates = useMemo(() => [...new Set(days.map((d) => d.date))].sort(), [days]);
@@ -189,6 +220,16 @@ function Ridership({ data, routes, routeName }: { data: Data; routes: ReportRout
     <>
       <p className="muted">Riders per day, from pass scans and guest tickets, morning and evening.</p>
       <BarChart labels={labels} series={series} stacked yTitle="Riders" label="Riders per day by route" />
+      <div className="csv-row">
+        <CsvButton name="ridership-by-day" period={period} label="Download riders per day (CSV)" rows={() => [
+          ['Date', 'Route', 'Pass', 'Other route', 'Guest', 'Total'],
+          ...days.map((d) => [d.date, routeName(d.routeId), d.pass, d.alternate, d.guest, d.pass + d.alternate + d.guest]),
+        ]} />
+        <CsvButton name="ridership-by-stop" period={period} label="Download riders by stop (CSV)" rows={() => [
+          ['Route', 'Stop', 'Riders', 'Per trip'],
+          ...stops.map((s) => [routeName(s.routeId), s.stopName, s.riders, s.perTrip]),
+        ]} />
+      </div>
       <table className="table">
         <thead><tr><th>Date</th><th>Route</th><th>Pass</th><th>Other route</th><th>Guest</th></tr></thead>
         <tbody>
@@ -210,7 +251,13 @@ function Ridership({ data, routes, routeName }: { data: Data; routes: ReportRout
   );
 }
 
-function Guests({ data, routes, routeName, today }: { data: Data; routes: ReportRoute[]; routeName: (id: string) => string; today: string }) {
+function Guests({ data, routes, routeName, today, period }: {
+  data: Data;
+  routes: ReportRoute[];
+  routeName: (id: string) => string;
+  today: string;
+  period: string;
+}) {
   const rows = useMemo(() => guestBookings(data.bookings, today), [data.bookings, today]);
   const dates = useMemo(() => [...new Set(rows.map((r) => r.date))].sort(), [rows]);
   const labels = useMemo(() => dates.map(shortDate), [dates]);
@@ -228,6 +275,12 @@ function Guests({ data, routes, routeName, today }: { data: Data; routes: Report
     <>
       <p className="muted">{total.guests} guest seats, ₹{total.fares} collected. A paid seat not scanned is a no-show; the fare is kept.</p>
       <BarChart labels={labels} series={series} stacked yTitle="Fares (₹)" label="Guest fares collected per day by route" />
+      <div className="csv-row">
+        <CsvButton name="guest-bookings" period={period} rows={() => [
+          ['Date', 'Route', 'Guests', 'Fares (INR)', 'No-shows'],
+          ...rows.map((r) => [r.date, routeName(r.routeId), r.guests, r.fares, r.noShows]),
+        ]} />
+      </div>
       <table className="table">
         <thead><tr><th>Date</th><th>Route</th><th>Guests</th><th>Fares</th><th>No-shows</th></tr></thead>
         <tbody>
