@@ -22,6 +22,12 @@ Location permissions, mock readings, returning from a network outage and replayi
 
 The phone could lose an unconfirmed trip end or publish an old fix after reconnecting. Added persistent pending ends, retries, a server-side live record update, GPS stream recovery and stale-fix rejection. The driver indicator warns after 30 seconds without an acknowledged position.
 
+## Screen-off measurement
+
+The [local observer](../../scripts/check-tracking.mjs) tracks arrival gaps without logging coordinates. [Timing tests](../../tests/tools/tracking-window.test.js) passed for regular updates, replayed timestamps, disconnection and a silent tail. The command exits with status 2 when the local emulator hub is unavailable. See the [USB rehearsal](../pilot/usb-rehearsal.md) for the 20-minute run.
+
+The [emulator test](https://github.com/venky14581/where-is-my-bus/actions/runs/52993617317/job/164082136196) passed with the observer reading a 10-second stream of synthetic fixes. It verified receipt of multiple updates and checked the summary for coordinate leakage.
+
 ## Field verification
 
 Lock the phone for 20 minutes. Disconnect for two minutes, end offline and restart. Verify both databases eventually show the trip ended and the following trip stays live.

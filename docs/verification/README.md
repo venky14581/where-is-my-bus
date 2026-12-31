@@ -10,6 +10,12 @@ Local checks passed 104 tests across Cloud Functions (55), the office dashboard 
 
 Local Flutter and emulator downloads returned HTTP 403. GitHub runners provided the missing verification. The [earlier mobile job](https://github.com/venky14581/where-is-my-bus/actions/runs/52964033105/job/163983614342) passed its tests but failed analysis on the rolling stable SDK, which flagged deprecated Material imports. Pinning CI to Flutter 3.38.3 matched the revision in `app/.metadata` and restored clean analysis. Migrating the UI imports remains work for a newer Flutter target.
 
+## USB rehearsal update
+
+[Download the Android demo archive](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003/artifacts/18341003056) while GitHub retains it. The [build and signature verification](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003/job/164078569269) passed. The [USB guide](../pilot/usb-rehearsal.md) explains how to rebuild it and measure screen-off updates. Physical testing remains pending.
+
+The [follow-up verification run](https://github.com/venky14581/where-is-my-bus/actions/runs/52993617317) passed all five test jobs on `acd2122`. This includes 57 backend tests, 17 tooling tests and the new Firebase tracking observer exercise. APK packaging ran separately on identical app sources.
+
 ## Before a live pilot
 
 - **Drivers** should exercise screen-off GPS, reconnection and restart on the actual phones.

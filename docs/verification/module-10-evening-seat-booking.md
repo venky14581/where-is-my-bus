@@ -22,6 +22,10 @@ Seat availability, simulated checkout, returning an unpaid seat and displaying a
 
 A dropped checkout callback and missing webhook could hide a payment. Added signed webhook handling and a scheduled lookup for new orders. Late or mismatched captures go to office review. Full refunds release matching unused seats. An old order cannot claim a replacement seat.
 
+## Additional failure checks
+
+Simulated a provider HTTP 503 response and then a successful retry with no captured payments. Neither attempt issued a ticket or updated a booking. A webhook with an invalid signature returned HTTP 401 without calling the provider or writing data. No Razorpay account was contacted.
+
 ## Field verification
 
 Run the test-mode drill in the pilot plan. Check scheduler throughput and provider limits. The job checks up to 50 due orders per five-minute run. Earlier unmapped orders need manual review. The office initiates transfers in Razorpay.
