@@ -5,9 +5,14 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      usb_demo:
+        description: Build a USB demo APK on work
+        type: boolean
+        default: false
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.usb_demo || false }}
   cancel-in-progress: true
 
 permissions:
@@ -113,7 +118,7 @@ jobs:
 
   usb-test-apk:
     name: Android USB test APK (demo only)
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/work'
+    if: inputs.usb_demo && github.ref == 'refs/heads/work'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:

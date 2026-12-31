@@ -7,7 +7,7 @@ Use this package on a dedicated Android test phone and a trusted computer. It is
 1. Check out the `work` branch. Install the [repository prerequisites](../../README.md#requirements) and Android platform tools. Use Node 22 and Java 21 for Firebase.
 2. From the project root, run `npm ci` and `npm --prefix functions ci`. Start `npm run emulators` and keep it running. Use another terminal for the remaining commands.
 3. Run `npm run seed`, `npm run demo-ready` and `npm run pilot-check`. Investigate any failures before testing. Do not run the end-to-end suite during this session because it resets emulator data.
-4. Open the successful manual CI run on GitHub. Download the **bus-usb-demo** artifact, available for seven days. Extract it to a separate folder. In that folder run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash app-debug.apk -Algorithm SHA256` with the checksum file.
+4. Open the successful APK run on GitHub. To rebuild, run `gh workflow run ci.yml --ref work -f usb_demo=true` and wait for the Android job to pass. Download the **bus-usb-demo** artifact, available for seven days. Extract it to a separate folder. In that folder run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash app-debug.apk -Algorithm SHA256` with the checksum file.
 
 ## Connect one test phone
 
