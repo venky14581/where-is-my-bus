@@ -24,14 +24,18 @@ def screen(name):
         ['adb', 'exec-out', 'screencap', '-p'], timeout=15))
 
 
-def find(label, tap=True):
+def find(label, tap=True, field=None):
     deadline = time.monotonic() + 35
     while time.monotonic() < deadline:
         shell('uiautomator', 'dump', '/sdcard/bus.xml')
         nodes = list(ET.fromstring(adb('exec-out', 'cat', '/sdcard/bus.xml')).iter('node'))
         labels = [(node.get('text') or node.get('content-desc') or '').strip() for node in nodes]
         for node, text in reversed(list(zip(nodes, labels))):
-            if label.lower() not in text.lower():
+            if field is not None:
+                fields = [n for n in nodes if n.get('class') == 'android.widget.EditText']
+                if len(fields) <= field or node is not fields[field]:
+                    continue
+            elif label.lower() not in text.lower():
                 continue
             if tap:
                 x, y, right, bottom = map(int, re.findall(r'\d+', node.get('bounds')))
@@ -39,7 +43,8 @@ def find(label, tap=True):
                 time.sleep(1)
             return
         time.sleep(1)
-    raise RuntimeError(f'Awaiting {label}, found {labels[:14]}')
+    visible = [text for text in labels if text]
+    raise RuntimeError(f'Awaiting {label}, found {visible[-10:]}')
 
 
 def drive():
@@ -48,12 +53,16 @@ def drive():
     shell('am', 'start', '-W', '-n', 'edu.amrita.where_is_my_bus/.MainActivity')
     time.sleep(7)
     find("I'm a driver")
-    find('Driver ID')
+    find('Driver ID', field=0)
     shell('input', 'text', 'DRV001')
-    shell('input', 'keyevent', 'KEYCODE_ENTER')
-    time.sleep(1)
+    find('PIN', field=1)
     shell('input', 'text', '482913')
-    shell('input', 'keyevent', 'KEYCODE_ENTER')
+    time.sleep(1)
+    if 'mInputShown=true' in shell('dumpsys', 'input_method'):
+        shell('input', 'keyevent', 'KEYCODE_BACK')
+        time.sleep(1)
+    find('Sign in')
+    find('Choose your language', False)
     find('English')
     find('Demo drive')
     find('Start Trip')
