@@ -110,3 +110,44 @@ jobs:
           cache-dependency-path: ml/requirements.txt
       - run: pip install -r ml/requirements.txt
       - run: python -m unittest discover -s ml
+
+  usb-test-apk:
+    name: Android USB test APK (demo only)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/work'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.3'
+          cache: true
+      - name: Check demo configuration
+        run: |
+          grep -q "projectId: 'demo-whereismybus'" lib/firebase_options.dart
+          test ! -f android/app/google-services.json
+          flutter pub get
+      - name: Build debug APK for USB forwarding
+        run: |
+          bash ../.github/scripts/check.sh flutter build apk --debug --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_HOST=127.0.0.1
+      - name: Verify signature and checksum
+        run: |
+          cd build/app/outputs/flutter-apk
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify app-debug.apk
+          sha256sum app-debug.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bus-usb-demo
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            app/build/app/outputs/flutter-apk/app-debug.apk
+            app/build/app/outputs/flutter-apk/SHA256SUMS
