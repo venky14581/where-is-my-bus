@@ -75,7 +75,8 @@ jobs:
       - run: npm --prefix functions ci
       - run: npm run test:tools
       - run: npm run test:rules
-      - run: npm run test:e2e
+      - name: Firebase integration tests
+        run: bash .github/scripts/check.sh npm run test:e2e
 
   app:
     name: Flutter app (analyze, test)
@@ -90,8 +91,11 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
+      - name: Analyze Flutter
+        run: bash ../.github/scripts/check.sh flutter analyze
+      - name: Flutter tests
+        if: ${{ !cancelled() }}
+        run: bash ../.github/scripts/check.sh flutter test --reporter expanded
 
   ml:
     name: Arrival-time model (Python)
