@@ -1,0 +1,92 @@
+"""Drive a disposable Android emulator through the demo driver's trip."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+
+out = Path('rehearsal')
+out.mkdir(exist_ok=True)
+
+
+def adb(*args):
+    return subprocess.check_output(['adb', *args], timeout=25).decode().strip()
+
+
+def shell(*args):
+    return adb('shell', *args)
+
+
+def screen(name):
+    (out / (name + '.png')).write_bytes(subprocess.check_output(
+        ['adb', 'exec-out', 'screencap', '-p'], timeout=15))
+
+
+def find(label, tap=True):
+    deadline = time.monotonic() + 35
+    while time.monotonic() < deadline:
+        shell('uiautomator', 'dump', '/sdcard/bus.xml')
+        nodes = list(ET.fromstring(adb('exec-out', 'cat', '/sdcard/bus.xml')).iter('node'))
+        labels = [(node.get('text') or node.get('content-desc') or '').strip() for node in nodes]
+        for node, text in reversed(list(zip(nodes, labels))):
+            if label.lower() not in text.lower():
+                continue
+            if tap:
+                x, y, right, bottom = map(int, re.findall(r'\d+', node.get('bounds')))
+                shell('input', 'tap', str((x + right) // 2), str((y + bottom) // 2))
+                time.sleep(1)
+            return
+        time.sleep(1)
+    raise RuntimeError(f'Awaiting {label}, found {labels[:14]}')
+
+
+def drive():
+    if shell('getprop', 'ro.kernel.qemu') != '1':
+        raise RuntimeError('This drill requires an Android emulator')
+    shell('am', 'start', '-W', '-n', 'edu.amrita.where_is_my_bus/.MainActivity')
+    time.sleep(7)
+    find("I'm a driver")
+    find('Driver ID')
+    shell('input', 'text', 'DRV001')
+    shell('input', 'keyevent', 'KEYCODE_ENTER')
+    time.sleep(1)
+    shell('input', 'text', '482913')
+    shell('input', 'keyevent', 'KEYCODE_ENTER')
+    find('English')
+    find('Demo drive')
+    find('Start Trip')
+    find('End Trip', False)
+    screen('running')
+    shell('input', 'keyevent', 'KEYCODE_SLEEP')
+    time.sleep(2)
+    if 'mWakefulness=Asleep' not in shell('dumpsys', 'power'):
+        raise RuntimeError('Screen sleep not confirmed')
+    result = subprocess.run(['node', 'scripts/check-tracking.mjs', 'bus-01', '45'],
+                            capture_output=True, text=True, timeout=65)
+    (out / 'timing.txt').write_text(result.stdout)
+    if result.returncode:
+        raise RuntimeError('Screen-off observer failed ' + result.stdout + result.stderr)
+    shell('input', 'keyevent', 'KEYCODE_WAKEUP')
+    shell('wm', 'dismiss-keyguard')
+    find('End Trip')
+    find('End this trip?', False)
+    find('End Trip')
+    find('Start Trip', False)
+    screen('ended')
+    url = 'http://127.0.0.1:9000/live/bus-01/status.json?ns=demo-whereismybus-default-rtdb'
+    request = urllib.request.Request(url, headers={'Authorization': 'Bearer owner'})
+    for _ in range(12):
+        with urllib.request.urlopen(request, timeout=4) as response:
+            if json.load(response) == 'ended':
+                return
+        time.sleep(1)
+    raise RuntimeError('Trip still live after confirmation')
+
+
+try:
+    drive()
+except Exception as error:
+    print('Error:', str(error).replace('\n', ' ')[:400], flush=True)
+    raise

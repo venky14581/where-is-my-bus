@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      android_run:
+        description: Successful work branch USB build run ID for Android rehearsal
+        type: string
+        default: ''
       usb_demo:
         description: Build a USB demo APK on work
         type: boolean
@@ -156,3 +160,65 @@ jobs:
           path: |
             app/build/app/outputs/flutter-apk/app-debug.apk
             app/build/app/outputs/flutter-apk/SHA256SUMS
+
+  cloud-android:
+    name: Android driver rehearsal
+    if: inputs.android_run != '' && github.ref == 'refs/heads/work'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify demo build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.android_run }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '[.head_branch,.event,.conclusion,.path] | join(" ")' | grep -Fx 'work workflow_dispatch success .github/workflows/ci.yml'
+      - uses: actions/download-artifact@v4
+        with:
+          name: bus-usb-demo
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.android_run }}
+          path: demo
+      - name: Start Android 34 virtual device
+        run: |
+          (cd demo && sha256sum -c SHA256SUMS)
+          sudo chown "$USER" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          system='system-images;android-34;google_apis;x86_64'
+          sdkmanager "$system" "emulator" "platform-tools"
+          echo no | avdmanager create avd --force -n bus -k "$system" -d pixel_6
+          nohup emulator -avd bus -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 2 > "$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-v1
+      - run: npm ci && npm install -g firebase-tools@14.27.0
+      - name: Install the demo on the virtual phone
+        run: |
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done' || { tail -20 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb install -g demo/app-debug.apk
+          for port in 8080 9000 9099; do adb reverse tcp:$port tcp:$port; done
+      - name: Drive against disposable demo services
+        run: bash .github/scripts/check.sh firebase emulators:exec --project demo-whereismybus --only auth,firestore,database 'npm run seed && python3 scripts/cloud-driver.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-rehearsal
+          path: rehearsal/
+          if-no-files-found: ignore
+          retention-days: 7
