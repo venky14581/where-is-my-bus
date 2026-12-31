@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      without_functions:
+        description: Test Android trip closure without the backend trip-end mirror
+        type: boolean
+        default: false
       android_run:
         description: Successful work branch USB build run ID for Android rehearsal
         type: string
@@ -235,7 +239,8 @@ jobs:
       - name: Drive against disposable demo services
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: '60'
-        run: bash .github/scripts/check.sh firebase emulators:exec --project demo-whereismybus --only auth,firestore,database,functions 'npm run seed && python3 scripts/cloud-driver.py'
+          SERVICES: ${{ inputs.without_functions && 'auth,firestore,database' || 'auth,firestore,database,functions' }}
+        run: bash .github/scripts/check.sh firebase emulators:exec --project demo-whereismybus --only "$SERVICES" 'npm run seed && python3 scripts/cloud-driver.py'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

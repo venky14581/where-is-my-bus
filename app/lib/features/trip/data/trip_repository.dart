@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart' hide Transaction;
 import 'package:firebase_database/firebase_database.dart';
 
@@ -119,12 +121,23 @@ class FirebaseTripRepository implements TripRepository {
     await _live(busId).onDisconnect().cancel();
     // A delayed disconnect cancellation may finish during another trip.
     final live = _live(busId);
-    await live.runTransaction((value) {
-      if (value is! Map || value['tripId'] != tripId || value['status'] == 'ended') {
-        return Transaction.abort();
-      }
-      return Transaction.success({...value, 'status': 'ended', 'updatedAt': ServerValue.timestamp});
-    }, applyLocally: false);
+    // Android can start a transaction with null when this write-only
+    // client has no cached snapshot. Keep a listener attached through
+    // commit so the first callback sees the current bus record.
+    final snapshots = StreamIterator(live.onValue);
+    try {
+      if (!await snapshots.moveNext().timeout(const Duration(seconds: 15))) return;
+      await live.runTransaction((value) {
+        // A newer trip may have started while waiting for the snapshot.
+        // Check again on every transaction retry.
+        if (value is! Map || value['tripId'] != tripId || value['status'] == 'ended') {
+          return Transaction.abort();
+        }
+        return Transaction.success({...value, 'status': 'ended', 'updatedAt': ServerValue.timestamp});
+      }, applyLocally: false);
+    } finally {
+      await snapshots.cancel();
+    }
   }
 
   @override
