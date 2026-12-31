@@ -1,0 +1,52 @@
+# Module verification
+
+The [pilot plan](../pilot/pilot-plan.md) covers the remaining device, payment and field exercises. These reports cover the repository and test fixtures. They do not certify a live deployment.
+
+## Results
+
+Local checks passed 104 tests across Cloud Functions (55), the office dashboard (31), repository tooling (14) and Python (4). Both TypeScript builds and dashboard lint passed. The dashboard build warned about a JavaScript chunk over 500 kB. The two localization catalogs each contained the same 294 message keys.
+
+**All five jobs passed** in [GitHub Actions run 52964383633](https://github.com/venky14581/where-is-my-bus/actions/runs/52964383633) on [commit 2d6eca7](https://github.com/venky14581/where-is-my-bus/commit/2d6eca7027e1ebf120d99e44a5e2c25cf7ef74bb). Hosted results include Flutter analysis and tests, Firebase security rules and end-to-end emulator tests, dashboard lint and build, backend compilation, tooling and Python. The hosted jobs repeat the local checks, so totals across runs overlap.
+
+Local Flutter and emulator downloads returned HTTP 403. GitHub runners provided the missing verification. The [earlier mobile job](https://github.com/venky14581/where-is-my-bus/actions/runs/52964033105/job/163983614342) passed its tests but failed analysis on the rolling stable SDK, which flagged deprecated Material imports. Pinning CI to Flutter 3.38.3 matched the revision in `app/.metadata` and restored clean analysis. Migrating the UI imports remains work for a newer Flutter target.
+
+## Before a live pilot
+
+- **Drivers** should exercise screen-off GPS, reconnection and restart on the actual phones.
+- **Transport office** should validate SOS acknowledgement, map focus and tracking exports with pilot routes.
+- **Payment operator** should verify the deployed webhook and scheduled lookup in Razorpay test mode. All automated gateway tests used simulated responses. Refund transfers require office action.
+
+## Per-module reports
+
+| Module | Focus |
+| --- | --- |
+| [01 · Setup and login](module-01-setup-and-login.md) | Driver IDs and PINs |
+| [02 · Route and bus data](module-02-route-and-bus-data.md) | Route integrity |
+| [03 · Driver trip and GPS](module-03-driver-trip-and-gps.md) | Trip completion and GPS recovery |
+| [04 · Live map](module-04-live-map.md) | Map data quality |
+| [05 · Arrival time](module-05-arrival-time.md) | ETA calculations |
+| [06 · Alerts](module-06-alerts.md) | Notification delivery |
+| [07 · Office dashboard](module-07-office-dashboard.md) | Office monitoring |
+| [08 · Pass and QR scan](module-08-pass-and-qr-scan.md) | Bus passes and QR boarding |
+| [09 · Missed-bus help](module-09-missed-bus-help.md) | Alternative bus seats |
+| [10 · Evening seat booking](module-10-evening-seat-booking.md) | Payment recovery |
+| [11 · Smart features](module-11-smart-features.md) | Learned times and reminders |
+| [12 · Safety and reports](module-12-safety-and-reports.md) | Safety and reporting |
+| [13 · Testing and pilot](module-13-testing-and-pilot.md) | Test environment and pilot readiness |
+
+## Reproduce the checks
+
+From the repository root after installing the [prerequisites](../../README.md#requirements) and dependencies, run the following commands. The Firebase suites use the demo project. For the exact runtime versions and install steps see [CI](../../.github/workflows/ci.yml).
+
+```sh
+npm --prefix functions run build
+npm --prefix functions test
+npm --prefix dashboard run lint
+npm --prefix dashboard run build
+npm --prefix dashboard test
+npm run test:tools
+python -m unittest discover -s ml
+npm run test:rules
+npm run test:e2e
+(cd app && flutter pub get && flutter analyze && flutter test)
+```

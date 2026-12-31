@@ -8,6 +8,8 @@
 Live college bus tracking for Amrita Coimbatore day scholars. The driver's
 phone is the only tracker: no GPS hardware on the buses.
 
+[Verification reports for all 13 modules](docs/verification/README.md)
+
 ## Features
 
 **Students (Flutter app)**

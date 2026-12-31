@@ -1,0 +1,31 @@
+# 13 · Testing and pilot
+
+[Verification summary](README.md) · [Module specification](../modules/module-13-testing-and-pilot.md)
+
+## Test environment and pilot readiness
+
+Ran the tooling checks, including route import validation, driver and office configuration fixtures, road geometry and the sample data cross-check. Checked CI configuration against Java 21.
+
+## Firebase checks passed
+
+Firebase security rules and end-to-end suites ran successfully in GitHub Actions on Java 21. These suites use disposable emulator data.
+
+[View the emulator job](https://github.com/venky14581/where-is-my-bus/actions/runs/52964383633/job/163984775966)
+
+## Additional checks
+
+The first mobile analyzer run flagged deprecated Material imports on rolling stable Flutter. CI now uses the project SDK, Flutter 3.38.3. Both analysis and tests passed on that version. Plan a Material migration before adopting the newer SDK.
+
+## Findings and fixes
+
+The latest Firebase CLI required Java 25. Pinned CLI 14.27.0 to match the existing Java 21 workflow. Extended the field test and payment recovery instructions.
+
+## Field verification
+
+Use the pilot plan with real project credentials, test-mode payments and participating drivers. No production data, hardware trial or student onboarding was part of this verification.
+
+## Evidence
+
+- [scripts/pilot-check.mjs](../../scripts/pilot-check.mjs)
+- [docs/pilot/pilot-plan.md](../../docs/pilot/pilot-plan.md)
+- [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
