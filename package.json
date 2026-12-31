@@ -8,6 +8,7 @@
     "seed": "node scripts/seed-emulators.mjs",
     "build-paths": "node scripts/build-route-paths.mjs",
     "simulate-bus": "node scripts/simulate-bus.mjs",
+    "check:tracking": "node scripts/check-tracking.mjs",
     "announce": "node scripts/announce.mjs",
     "export-trips": "node scripts/export-trips.mjs",
     "import-ml": "node scripts/learned-times.mjs",

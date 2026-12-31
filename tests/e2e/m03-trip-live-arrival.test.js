@@ -1,6 +1,8 @@
 // Module 3 (driver trip and GPS), with the data Modules 4 (live map) and 5
 // (arrival time) read. The screens themselves are covered by flutter test.
 // Screen-off tracking needs an Android phone and is not checked here.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { get, goOffline, onDisconnect, ref, serverTimestamp as rtdbNow, set, update } from 'firebase/database';
 import { Timestamp, doc, getDoc, getDocs, collection, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -84,4 +86,24 @@ test('the driver ends the trip and can resume it', async () => {
   expect((await getDoc(doc(driver.db, `trips/${TRIP}`))).get('status')).toBe('running');
   const other = await signIn(SEEDED.drv002);
   expect(await errorCode(updateDoc(doc(other.db, `trips/${TRIP}`), { status: 'ended', endedAt: serverTimestamp() }))).toBe('permission-denied');
+});
+
+test('USB pilot monitor observes fresh emulator fixes without printing coordinates', async () => {
+  const live = admin.rtdb.ref('live/monitor-fixture');
+  const send = () => live.set(position({ updatedAt: Date.now() }));
+  await send();
+  const updates = setInterval(() => void send(), 1000);
+  try {
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      'scripts/check-tracking.mjs', 'monitor-fixture', '10',
+    ], { timeout: 25000 });
+    const result = JSON.parse(stdout.trim().split('\n').at(-1));
+    expect(result.passed).toBe(true);
+    expect(result.updates).toBeGreaterThanOrEqual(2);
+    expect(stdout).not.toContain('10.9946');
+    expect(stdout).not.toContain('76.9618');
+  } finally {
+    clearInterval(updates);
+    await live.remove();
+  }
 });

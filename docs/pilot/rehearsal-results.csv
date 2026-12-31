@@ -1,0 +1,7 @@
+exercise,status,build_commit,device_model,android_version,duration_seconds,updates,offline_transitions,longest_gap_seconds,final_status,notes
+Locked screen over USB,Pending,,,,,,,,,
+Reconnect after two minutes,Pending,,,,,,,,,
+End offline and reopen,Pending,,,,,,,,,
+Locked screen on battery and cellular,Pending,,,,,,,,,
+Test-mode payment callback loss,Pending,,,,,,,,,
+Test-mode duplicate refund event,Pending,,,,,,,,,

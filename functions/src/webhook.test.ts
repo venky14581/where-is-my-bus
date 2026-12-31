@@ -85,3 +85,29 @@ test.each([
   expect(docs.get('paymentEvents/pay_1')?.state).toBe(expected);
   expect(writes).toEqual(expected === 'paid' ? ['bookings/b'] : []);
 });
+
+test('a gateway outage leaves the order available for a later lookup', async () => {
+  vi.stubEnv('RAZORPAY_KEY_ID', 'test');
+  vi.stubEnv('RAZORPAY_KEY_SECRET', 'test');
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ items: [] })));
+  await expect(recoverOrder('order_1')).rejects.toThrow('503');
+  expect(await recoverOrder('order_1')).toBe(false);
+  expect(writes).toEqual([]);
+  expect(docs.size).toBe(0);
+});
+
+test('unverified webhooks cannot trigger a provider request or booking change', async () => {
+  vi.stubEnv('RAZORPAY_WEBHOOK_SECRET', 'fixture');
+  const gateway = vi.fn();
+  vi.stubGlobal('fetch', gateway);
+  const sendStatus = vi.fn();
+  await razorpayWebhook({
+    method: 'POST', rawBody: Buffer.from('{}'), get: () => 'invalid',
+    body: { event: 'payment.captured', payload: { payment: { entity: { id: 'pay_1' } } } },
+  } as never, { sendStatus } as never);
+  expect(sendStatus).toHaveBeenCalledWith(401);
+  expect(gateway).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+});

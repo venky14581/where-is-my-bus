@@ -203,6 +203,8 @@ domain; and whether the problem statement matches what day scholars say
 
 ## Tracking recovery field test
 
+For the local phone setup and timing measurements, follow the [Android USB rehearsal](usb-rehearsal.md).
+
 Start with two buses and 50 volunteer riders. Expand to three buses and 100
 riders after the office reviews the first two days. Keep payments in test mode.
 Deploy the Functions changes, including mirrorTripEnd, before distributing
