@@ -16,7 +16,8 @@ with open(sys.argv[1], errors="replace") as stream:
 lines = [line.strip() for line in text.splitlines() if line.strip()]
 pattern = re.compile(r" • |\[E\]|Error:|Expected:|Actual:|Exception|FAIL |AssertionError|Unable to|^The following")
 errors = [line for line in lines if pattern.search(line)]
-for line in (errors or lines[-8:])[:10]:
+errors.sort(key=lambda line: line.startswith("info "))
+for line in (errors or lines[-8:])[:8]:
     print("::error::" + line[:450].replace("%", "%25"))
 PY
 exit "$status"

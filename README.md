@@ -68,7 +68,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Requirements
 
-- Flutter 3.38+ (`flutter doctor`)
+- Flutter 3.38.3 for parity with CI (`flutter doctor`)
 - Node 22+ and the Firebase CLI (`npm install -g firebase-tools@14.27.0`)
 - Java 21+ for the Firebase emulators. If `java -version` shows an older one,
   point `JAVA_HOME` (and `PATH`) at a newer JDK before starting the emulators.
