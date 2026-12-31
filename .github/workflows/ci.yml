@@ -191,7 +191,14 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           system='system-images;android-34;google_apis;x86_64'
           sdkmanager "$system" "emulator" "platform-tools"
-          echo no | avdmanager create avd --force -n bus -k "$system" -d "Nexus 4"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n bus -k "$system" -d "Nexus 4" -p "$ANDROID_AVD_HOME/bus.avd"
+          if [[ ! -s "$ANDROID_AVD_HOME/bus.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/bus.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/bus.ini"
+          fi
+          test -f "$ANDROID_AVD_HOME/bus.avd/config.ini"
+          emulator -list-avds | grep -Fx bus
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd bus -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader -feature -Vulkan -camera-back none -memory 2048 -cores 2 -no-metrics -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
           echo "EMU_PID=$!" >> "$GITHUB_ENV"
