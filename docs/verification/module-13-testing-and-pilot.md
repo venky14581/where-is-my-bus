@@ -24,11 +24,22 @@ The latest Firebase CLI required Java 25. Pinned CLI 14.27.0 to match the existi
 
 The [Android build job](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003/job/164078569269) built and signature-verified a debug APK from `4992a35` and uploaded it with SHA256SUMS. Follow the [USB setup](../pilot/usb-rehearsal.md) on a dedicated phone. The [six field exercises](../pilot/rehearsal-results.csv) are pending. The USB demo uses Firebase emulators and cannot validate real gateway or cellular behavior.
 
-## Android cloud rehearsal passed
+## Trip closure without Cloud Functions
+
+**Passed on Android 14** with [the updated APK](https://github.com/venky14581/where-is-my-bus/actions/runs/53000359203/artifacts/18344467268). Both runs used the same test script, disposable Firebase databases and simulated route. The test disabled the Functions emulator and checked both stores after the app returned to Start Trip.
+
+| APK revision | Screen-off updates | Longest gap | Firestore | Realtime Database |
+| --- | --- | --- | --- | --- |
+| [4992a35](https://github.com/venky14581/where-is-my-bus/actions/runs/53000396814/job/164104859423) | 45 in 45.004 s | 1.027 s | ended | running |
+| [cf62038](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284/job/164108539818) | 45 in 45.004 s | 1.026 s | ended | ended |
+
+The driver now keeps a listener attached while closing the live record. This prevents an empty initial cache from aborting the transaction. The transaction still checks the trip ID before each write. The backend mirror remains a fallback.
+
+[All six selected checks passed](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284). [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284/artifacts/18344752232) and the APK have seven-day retention. [Repeat the drill](../pilot/cloud-android.md#isolate-android-trip-closure) to test another build. Both databases were reachable during this test. Full network loss and physical-device GPS remain separate field exercises.
+
+## Earlier rehearsal with Cloud Functions
 
 The [Android 14 virtual device](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527/job/164094426442) ran the [demo APK](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003) against disposable Firebase services. The driver signed in, selected English and started a simulated trip. The observer received **45 updates over 45.001 seconds** with the display asleep. The longest gap was **1.014 seconds**. Firestore and Realtime Database both confirmed the trip ended. All six selected jobs passed in [run 52997281527](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527). The APK was reused, so the packaging job was skipped.
-
-In the [earlier drill without Functions](https://github.com/venky14581/where-is-my-bus/actions/runs/52996452193/job/164091646294), the UI returned to Start Trip but the live record did not confirm closure within 12 seconds. The successful drill included the trip-end mirror and allowed up to 45 seconds for both stores. This leaves phone-only closure during backend outages unverified.
 
 [Repeat this rehearsal](../pilot/cloud-android.md) · [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527/artifacts/18342939342) (seven-day retention). These results measure synthetic position delivery, not physical GPS or battery performance.
 

@@ -12,11 +12,24 @@ Local Flutter and emulator downloads returned HTTP 403. GitHub runners provided 
 
 ## USB rehearsal update
 
-[Download the Android demo archive](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003/artifacts/18341003056) while GitHub retains it. The [build and signature verification](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003/job/164078569269) passed. The [USB guide](../pilot/usb-rehearsal.md) explains how to rebuild it and measure screen-off updates. Physical testing remains pending.
+The [updated build and signature verification](https://github.com/venky14581/where-is-my-bus/actions/runs/53000359203) passed. The [USB guide](../pilot/usb-rehearsal.md) explains how to rebuild it and measure screen-off updates. Physical testing remains pending.
 
 The [follow-up verification run](https://github.com/venky14581/where-is-my-bus/actions/runs/52993617317) passed all five test jobs on `acd2122`. This includes 57 backend tests, 17 tooling tests and the new Firebase tracking observer exercise. APK packaging ran separately on identical app sources.
 
-## Android cloud rehearsal passed
+## Trip closure without Cloud Functions
+
+**Passed on Android 14** with [the updated APK](https://github.com/venky14581/where-is-my-bus/actions/runs/53000359203/artifacts/18344467268). Both runs used the same test script, disposable Firebase databases and simulated route. The test disabled the Functions emulator and checked both stores after the app returned to Start Trip.
+
+| APK revision | Screen-off updates | Longest gap | Firestore | Realtime Database |
+| --- | --- | --- | --- | --- |
+| [4992a35](https://github.com/venky14581/where-is-my-bus/actions/runs/53000396814/job/164104859423) | 45 in 45.004 s | 1.027 s | ended | running |
+| [cf62038](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284/job/164108539818) | 45 in 45.004 s | 1.026 s | ended | ended |
+
+The driver now keeps a listener attached while closing the live record. This prevents an empty initial cache from aborting the transaction. The transaction still checks the trip ID before each write. The backend mirror remains a fallback.
+
+[All six selected checks passed](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284). [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284/artifacts/18344752232) and the APK have seven-day retention. [Repeat the drill](../pilot/cloud-android.md#isolate-android-trip-closure) to test another build. Both databases were reachable during this test. Full network loss and physical-device GPS remain separate field exercises.
+
+## Earlier rehearsal with Cloud Functions
 
 The [Android 14 virtual device](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527/job/164094426442) ran the [demo APK](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003) against disposable Firebase services. The driver signed in, selected English and started a simulated trip. The observer received **45 updates over 45.001 seconds** with the display asleep. The longest gap was **1.014 seconds**. Firestore and Realtime Database both confirmed the trip ended. All six selected jobs passed in [run 52997281527](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527). The APK was reused, so the packaging job was skipped.
 
