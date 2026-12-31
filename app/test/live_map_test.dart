@@ -58,6 +58,12 @@ void main() {
     test('malformed data is treated as no bus', () {
       expect(LiveBus.tryFromMap('b', {'lat': 'x', 'lng': 1, 'updatedAt': 1, 'status': 'running'}), isNull);
       expect(LiveBus.tryFromMap('b', null), isNull);
+      const point = {'lat': 10.9, 'lng': 76.9, 'updatedAt': 1791640000000, 'status': 'running'};
+      expect(LiveBus.tryFromMap('b', {...point, 'lat': 91}), isNull);
+      expect(LiveBus.tryFromMap('b', {...point, 'status': 'unknown'}), isNull);
+      final partial = LiveBus.tryFromMap('b', {...point, 'speed': 'bad', 'tripId': 5, 'heading': false});
+      expect(partial!.speedMps, 0);
+      expect(partial.tripId, isNull);
       expect(
         LiveBus.tryFromMap('b', {'lat': 10.9, 'lng': 76.9, 'updatedAt': 1791640000000, 'status': 'running'})!.lat,
         10.9,

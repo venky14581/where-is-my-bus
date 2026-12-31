@@ -57,6 +57,7 @@ export function LiveMapPage() {
     [buses, live, routes, drivers, now],
   );
   const onRoad = rows.filter((r) => r.state !== 'notRunning' && r.position);
+  const interrupted = onRoad.filter((r) => r.state === 'offline' || r.state === 'stale');
   const focused = rows.find((r) => r.bus.id === focus);
   const alerts = useOpenAlerts();
   const count = (s: LiveState[]) => rows.filter((r) => s.includes(r.state)).length;
@@ -73,6 +74,18 @@ export function LiveMapPage() {
         <Stat tone="" icon="map" value={count(['notRunning'])} label="not running" />
         <Stat tone={alerts.length ? 'danger' : ''} icon="safety" value={alerts.length} label="open safety alerts" href="#/safety" />
       </div>
+      {interrupted.length > 0 && (
+        <section className="alert warning" aria-label="Tracking interruptions">
+          <strong>Check tracking · Select a bus to locate its last update</strong>
+          <div className="csv-row">
+            {interrupted.map(({ bus, state }) => (
+              <button type="button" key={bus.id} onClick={() => setFocus(bus.id)}>
+                {bus.number} · {STATE_LABEL[state]}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="map-and-list">
         <div className="map-frame">
           <MapContainer center={CAMPUS} zoom={11} scrollWheelZoom className="map">

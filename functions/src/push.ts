@@ -59,18 +59,46 @@ export async function deliver(options: {
     // FCM takes at most 500 tokens per call.
     for (let i = 0; i < tokens.length; i += 500) {
       const chunk = tokens.slice(i, i + 500);
-      const response = await options.messaging().sendEachForMulticast({
-        tokens: chunk.map((t) => t.token),
-        notification: render(kind, language, params),
-        data,
-        android: { priority: 'high', notification: { channelId: 'alerts' } },
-      });
-      response.responses.forEach((res, j) => {
-        if (!res.success && res.error && STALE_TOKEN_ERRORS.has(res.error.code)) {
-          // The app was uninstalled or the token rotated; stop trying it.
-          chunk[j].ref.delete().catch((e) => logger.warn('Could not delete stale token', e));
-        }
-      });
+      await sendBatch(options.messaging(), chunk, render(kind, language, params), data);
     }
   }
+}
+
+const TEMPORARY = new Set([
+  'messaging/internal-error', 'messaging/server-unavailable',
+  'messaging/unknown-error', 'messaging/quota-exceeded',
+]);
+
+export async function sendBatch(
+  messaging: Messaging,
+  devices: { token: string; ref: Pick<FirebaseFirestore.DocumentReference, 'delete'> }[],
+  notification: { title: string; body: string },
+  data: Record<string, string>,
+  pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
+) {
+  let pending = devices;
+  for (let attempt = 0; attempt < 3 && pending.length; attempt++) {
+    if (attempt) await pause(1000 * 2 ** (attempt - 1));
+    const response = await messaging.sendEachForMulticast({
+      tokens: pending.map(t => t.token), notification, data,
+      android: { priority: 'high', notification: { channelId: 'alerts' } },
+    });
+    const retry: typeof pending = [];
+    const cleanup: Promise<unknown>[] = [];
+    response.responses.forEach((result, index) => {
+      if (result.success) return;
+      const code = result.error?.code ?? 'messaging/unknown-error';
+      if (STALE_TOKEN_ERRORS.has(code)) {
+        cleanup.push(pending[index].ref.delete().catch(e => logger.warn('Could not delete stale token', e)));
+      } else if (TEMPORARY.has(code)) {
+        retry.push(pending[index]);
+      } else {
+        logger.error('Permanent push failure', { code, kind: data.kind });
+      }
+    });
+    await Promise.all(cleanup);
+    logger.info('Push batch', { kind: data.kind, accepted: response.successCount, failed: response.failureCount });
+    pending = retry;
+  }
+  if (pending.length) logger.error('Push retries exhausted', { kind: data.kind, count: pending.length });
 }

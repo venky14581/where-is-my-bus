@@ -99,3 +99,27 @@ describe('pilot checks', () => {
     ]);
   });
 });
+
+test('bundled buses, stops, alternative routes and road distances agree', async () => {
+  const { readFileSync } = await import('node:fs');
+  const load = name => JSON.parse(readFileSync(new URL(`../../data/${name}.json`, import.meta.url), 'utf8'));
+  const { routes, buses, routeAccess } = load('base-data');
+  const paths = load('route-paths');
+  const ids = routes.map(r => r.id);
+  expect(new Set(ids).size).toBe(routes.length);
+  for (const bus of buses) expect(ids).toContain(bus.routeId);
+  for (const entry of routeAccess) {
+    expect(ids).toContain(entry.routeId);
+    for (const id of entry.acceptsFrom) expect(ids).toContain(id);
+  }
+  for (const route of routes) {
+    const path = paths[route.id];
+    expect(new Set(route.stops.map(s => s.id)).size).toBe(route.stops.length);
+    expect(path.distanceFromStartM).toHaveLength(route.stops.length);
+    expect(path.distanceFromStartM[0]).toBe(0);
+    for (let i = 1; i < route.stops.length; i++) {
+      expect(path.distanceFromStartM[i]).toBeGreaterThan(path.distanceFromStartM[i - 1]);
+      expect(route.stops[i].scheduledTime > route.stops[i - 1].scheduledTime).toBe(true);
+    }
+  }
+});

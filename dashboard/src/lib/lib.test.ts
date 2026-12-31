@@ -108,3 +108,11 @@ describe('passes', () => {
     expect(passState({ passValid: false, passValidUntil: '2027-01-01' }, '2026-10-12')).toBe('none');
   });
 });
+
+test('malformed positions never become live markers', () => {
+  const point = { lat: 11, lng: 76, updatedAt: 1000, status: 'running' };
+  for (const patch of [{ lat: -91 }, { lng: 181 }, { status: 'unknown' }, { updatedAt: Infinity }]) {
+    expect(parseLive({ bus: { ...point, ...patch } })).toEqual([]);
+  }
+  expect(parseLive({ bus: { ...point, speed: -1, tripId: 42 } })[0]).toMatchObject({ speedMps: 0, tripId: null });
+});

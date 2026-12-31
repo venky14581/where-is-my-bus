@@ -5,9 +5,11 @@
 
 import { FieldValue, Timestamp, type DocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 
+import { randomUUID } from 'node:crypto';
+import { validWebhook, settlement, matchesOrder, type Charge } from './payments.js';
 import { db } from './app.js';
 import { passIsCurrent } from './boarding.js';
 import {
@@ -181,6 +183,7 @@ export const bookSeat = onCall(async (request) => {
   if (!mode) return answer('paymentsUnavailable');
 
   const bookingId = bookingIdFor(tripId, uid);
+  const attempt = randomUUID();
   const bookingRef = db.doc(`bookings/${bookingId}`);
   const tripRef = tripSnap.ref;
   const result = await db.runTransaction(async (tx): Promise<BookResult> => {
@@ -211,7 +214,7 @@ export const bookSeat = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp(),
       expiresAt: Timestamp.fromMillis(now.getTime() + PAYMENT_MINUTES * 60_000),
       ...(confirmed ? { ticketToken: newTicketToken(), paidAt: FieldValue.serverTimestamp() } : {}),
-      payment: { mode },
+      payment: mode === 'razorpay' ? { mode, attempt } : { mode },
     });
     if (!reusesSeat) tx.update(tripRef, { seatsBooked: FieldValue.increment(1) });
     return 'booked';
@@ -222,13 +225,23 @@ export const bookSeat = onCall(async (request) => {
     try {
       const orderId = await razorpayOrder(keys!, fare, bookingId);
       // Kept so the app can reopen checkout if the student comes back to pay.
-      await bookingRef.update({ 'payment.orderId': orderId, 'payment.keyId': keys!.keyId, 'payment.amountPaise': Math.round(fare * 100) });
+      const attached = await db.runTransaction(async tx => {
+        const current = await tx.get(bookingRef);
+        if (current.get('payment.attempt') !== attempt || current.get('status') !== 'pendingPayment') return false;
+        tx.create(db.doc(`paymentOrders/${orderId}`), {
+          bookingId, amount: Math.round(fare * 100),
+          checkAt: Timestamp.now(), expiresAt: current.get('expiresAt'),
+        });
+        tx.update(bookingRef, { 'payment.orderId': orderId, 'payment.keyId': keys!.keyId, 'payment.amountPaise': Math.round(fare * 100) });
+        return true;
+      });
+      if (!attached) return answer('paymentsUnavailable');
       return answer('booked', { bookingId, fare, payment: { mode, keyId: keys!.keyId, orderId, amountPaise: Math.round(fare * 100) } });
     } catch (e) {
       logger.error('Razorpay order failed', e);
       await db.runTransaction(async (tx) => {
         const booking = await tx.get(bookingRef);
-        if (booking.get('status') === 'pendingPayment') releaseSeat(tx, booking, 'cancelled');
+        if (booking.get('payment.attempt') === attempt && booking.get('status') === 'pendingPayment') releaseSeat(tx, booking, 'cancelled');
       });
       return answer('paymentsUnavailable');
     }
@@ -246,6 +259,17 @@ export const payBooking = onCall(async (request) => {
   if (typeof bookingId !== 'string') throw new HttpsError('invalid-argument', 'Which booking?');
   const now = new Date();
   const ref = db.doc(`bookings/${bookingId}`);
+  let charge: Charge | undefined;
+  if (typeof razorpayPaymentId === 'string' && typeof razorpaySignature === 'string') {
+    const saved = await ref.get();
+    const keys = razorpayKeys();
+    const order = saved.get('payment.orderId');
+    if (saved.get('uid') !== uid || !keys || typeof order !== 'string' ||
+        !razorpaySignatureValid(order, razorpayPaymentId, razorpaySignature, keys.keySecret)) {
+      return { result: 'invalidPayment' };
+    }
+    charge = await fetchCharge(razorpayPaymentId);
+  }
   const result = await db.runTransaction(async (tx): Promise<PayResult> => {
     const booking = await tx.get(ref);
     if (!booking.exists || booking.get('uid') !== uid) throw new HttpsError('not-found', 'No such booking.');
@@ -265,7 +289,9 @@ export const payBooking = onCall(async (request) => {
       if (!keys || typeof orderId !== 'string' || !razorpaySignatureValid(orderId, razorpayPaymentId, razorpaySignature, keys.keySecret)) {
         return 'invalidPayment';
       }
-      payment = { mode, orderId, paymentId: razorpayPaymentId };
+      if (!charge || charge.status !== 'captured' || charge.amount_refunded !== 0 ||
+          !matchesOrder(charge, orderId, booking.get('payment.amountPaise'))) return 'invalidPayment';
+      payment = { ...booking.get('payment'), paymentId: razorpayPaymentId };
     } else {
       return 'invalidPayment';
     }
@@ -314,7 +340,114 @@ export async function expireUnpaidBookings(now: Date): Promise<number> {
   return count;
 }
 
-export const expireBookings = onSchedule({ schedule: 'every 5 minutes', timeZone: TIME_ZONE }, async () => {
+export const expireBookings = onSchedule({ timeoutSeconds: 180, schedule: 'every 5 minutes', timeZone: TIME_ZONE }, async () => {
   const count = await expireUnpaidBookings(new Date());
   if (count) logger.info('Unpaid bookings expired', { count });
+  if (!demoPayments() && razorpayKeys()) await checkOrders();
+
 });
+
+async function gatewayGet<T>(path: string): Promise<T> {
+  const keys = razorpayKeys();
+  if (!keys) throw new Error('Missing payment configuration');
+  const auth = Buffer.from(`${keys.keyId}:${keys.keySecret}`).toString('base64');
+  const result = await fetch(`https://api.razorpay.com/v1/${path}`, {
+    headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(10000),
+  });
+  if (!result.ok) throw new Error(`Payment lookup failed: ${result.status}`);
+  return await result.json() as T;
+}
+
+async function fetchCharge(id: string): Promise<Charge> {
+  if (!/^pay_[a-zA-Z0-9]+$/.test(id)) throw new Error('Invalid payment ID');
+  const charge = await gatewayGet<Charge>(`payments/${id}`);
+  if (charge.id !== id) throw new Error('Unexpected payment ID');
+  return charge;
+}
+
+// Read the current gateway state even for delayed or out-of-order notifications.
+export const razorpayWebhook = onRequest(async (req, res) => {
+  if (req.method !== 'POST') { res.sendStatus(405); return; }
+  if (!validWebhook(req.rawBody, req.get('x-razorpay-signature') ?? '', process.env.RAZORPAY_WEBHOOK_SECRET ?? '')) {
+    res.sendStatus(401);
+    return;
+  }
+  const event = req.body?.event;
+  if (!['payment.captured', 'refund.processed', 'refund.failed'].includes(event)) {
+    res.sendStatus(204);
+    return;
+  }
+  const id = event === 'payment.captured' ? req.body.payload?.payment?.entity?.id
+    : req.body.payload?.refund?.entity?.payment_id;
+  if (typeof id !== 'string' || !/^pay_[a-zA-Z0-9]+$/.test(id)) { res.sendStatus(400); return; }
+  const charge = await fetchCharge(id);
+  await reconcile(charge, event);
+  res.sendStatus(204);
+});
+
+async function reconcile(charge: Charge, event: string) {
+  const { order_id: orderId, id } = charge;
+  if (!/^order_[a-zA-Z0-9]+$/.test(orderId)) return;
+  await db.runTransaction(async tx => {
+    const order = await tx.get(db.doc(`paymentOrders/${orderId}`));
+    // Ignore payments from other applications on this merchant account.
+    if (!order.exists) return;
+    const bookingId = order.get('bookingId');
+    const booking = await tx.get(db.doc(`bookings/${bookingId}`));
+    const record = db.doc(`paymentEvents/${id}`);
+    const existing = await tx.get(record);
+    if (existing.get('state') === 'refunded' || existing.get('refunded') > charge.amount_refunded) return;
+    const action = settlement(charge, { id: orderId, amount: order.get('amount') }, {
+      orderId: booking.get('payment.orderId'), paymentId: booking.get('payment.paymentId'),
+      status: booking.get('status'), expires: booking.get('expiresAt')?.toMillis(),
+    }, Date.now());
+    if (action === 'confirm') {
+      tx.update(booking.ref, { status: 'confirmed', paidAt: FieldValue.serverTimestamp(),
+        ticketToken: newTicketToken(), 'payment.paymentId': id });
+    }
+    if (action === 'release') releaseSeat(tx, booking, 'cancelled');
+    const state = action === 'release' || action === 'refunded' ? 'refunded'
+      : action === 'review' || event === 'refund.failed' || existing.get('state') === 'review' ? 'review' : 'paid';
+    tx.set(record, { state, bookingId, orderId, amount: charge.amount, currency: charge.currency,
+      refunded: charge.amount_refunded, updatedAt: FieldValue.serverTimestamp() });
+  });
+}
+
+// A dropped checkout callback and a missing webhook must not hide a charge.
+// Read only orders created by this application, never the merchant's full history.
+export async function recoverOrder(orderId: string): Promise<boolean> {
+  if (!/^order_[a-zA-Z0-9]+$/.test(orderId)) throw new Error('Invalid order ID');
+  const result = await gatewayGet<{ items: Charge[] }>(`orders/${orderId}/payments`);
+  let found = false;
+  for (const charge of result.items) {
+    if (charge.order_id !== orderId || !/^pay_[a-zA-Z0-9]+$/.test(charge.id)) {
+      throw new Error('Unexpected order payment');
+    }
+    if (charge.status !== 'captured' && charge.status !== 'refunded') continue;
+    await reconcile(charge, 'order.lookup');
+    found = true;
+  }
+  return found;
+}
+
+async function checkOrders() {
+  const due = await db.collection('paymentOrders').where('checkAt', '<=', Timestamp.now())
+    .orderBy('checkAt').limit(50).get();
+  for (let i = 0; i < due.size; i += 5) {
+    await Promise.all(due.docs.slice(i, i + 5).map(async order => {
+      const now = Date.now();
+      const expiry = order.get('expiresAt').toMillis();
+      let next: Timestamp | FieldValue;
+      try {
+        const settled = await recoverOrder(order.id);
+        // One final lookup after the hold expires catches late captures.
+        next = settled || now >= expiry + 15 * 60_000 ? FieldValue.delete()
+          : Timestamp.fromMillis(now < expiry ? now + 60_000 : expiry + 15 * 60_000);
+      } catch (error) {
+        logger.error('Payment lookup failed', { orderId: order.id, error });
+        next = Timestamp.fromMillis(now + 5 * 60_000);
+      }
+      await order.ref.update({ checkAt: next }, { lastUpdateTime: order.updateTime });
+    }));
+  }
+}

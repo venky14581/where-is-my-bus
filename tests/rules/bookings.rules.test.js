@@ -55,3 +55,13 @@ describe('students without a daily bus', () => {
     await assertFails(updateDoc(doc(student(), 'users/student1'), { dailyRider: 'no' }));
   });
 });
+
+test('only the office can read payment reviews and only the backend can resolve them', async () => {
+  const office = env.authenticatedContext('office1').firestore();
+  const path = 'paymentEvents/pay_test';
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), { state: 'review' }));
+  await assertSucceeds(getDoc(doc(office, path)));
+  await assertFails(getDoc(doc(student(), path)));
+  await assertFails(updateDoc(doc(office, path), { state: 'refunded' }));
+  await assertFails(getDoc(doc(office, 'paymentOrders/order_test')));
+});

@@ -1,3 +1,6 @@
+import { collection, query, where } from 'firebase/firestore';
+import { db } from '../firebase';
+import { useQuery } from '../data/hooks';
 import { useMemo, useState } from 'react';
 import { BarChart } from '../BarChart';
 import { SERIES_COLOURS } from '../lib/colours';
@@ -80,6 +83,7 @@ export function ReportsPage() {
           </button>
         ))}
       </div>
+      {tab === 'guests' && <PaymentReview />}
       {data.error && <p className="alert" role="alert">{data.error}</p>}
       {data.loading ? (
         <div className="centered-small" aria-busy="true"><span className="spinner" /></div>
@@ -114,9 +118,15 @@ function Tracking({ data, routes, routeName, busNumber, period }: {
   const series = useMemo(() => [{
     label: 'Stops recorded (%)', values: health.days.map((d) => Math.round(d.recordedShare * 100)), colour: SERIES_COLOURS[1],
   }], [health.days]);
+  const outages = health.rows.filter((r) => r.recorded === 0 && r.expected > 0);
   const incomplete = health.rows.filter((r) => r.recorded < r.expected);
   return (
     <>
+      {outages.length > 0 && (
+        <p role="status"><strong>No stop times on {outages.length} of {health.rows.length} trips.</strong>{' '}
+          Check driver tracking for {Array.from(new Set(outages.map((r) => busNumber(r.busId)))).join(', ')}.
+        </p>
+      )}
       <p className="muted">
         Every stop a trip passes should get a time from the driver's phone; the target is {Math.round(TRACKING_TARGET * 100)}%.
         A stop missed on most trips is probably placed off the road; scattered gaps point at a phone that stopped sending.
@@ -273,8 +283,8 @@ function Guests({ data, routes, routeName, today, period }: {
   if (rows.length === 0) return <p className="muted">No paid guest seats in this period.</p>;
   return (
     <>
-      <p className="muted">{total.guests} guest seats, ₹{total.fares} collected. A paid seat not scanned is a no-show; the fare is kept.</p>
-      <BarChart labels={labels} series={series} stacked yTitle="Fares (₹)" label="Guest fares collected per day by route" />
+      <p className="muted">{total.guests} guest seats, ₹{total.fares} in booked fares. Check Razorpay for net receipts after refunds.</p>
+      <BarChart labels={labels} series={series} stacked yTitle="Fares (₹)" label="Booked guest fares per day by route" />
       <div className="csv-row">
         <CsvButton name="guest-bookings" period={period} rows={() => [
           ['Date', 'Route', 'Guests', 'Fares (INR)', 'No-shows'],
@@ -318,5 +328,34 @@ function Suggestions({ data, routes, routeName, capacityOf }: {
         </table>
       )}
     </>
+  );
+}
+
+
+function PaymentReview() {
+  const reviews = useQuery(
+    query(collection(db, 'paymentEvents'), where('state', '==', 'review')),
+    (id, row) => ({ id, booking: String(row.bookingId), currency: String(row.currency),
+      amount: Number(row.amount), refunded: Number(row.refunded) }),
+    'payment-review',
+  );
+  if (reviews.error) return <p role="alert">Could not load payments requiring review.</p>;
+  if (reviews.loading) return <p>Checking payments…</p>;
+  if (!reviews.data.length) return null;
+  return (
+    <section className="alert warning">
+      <strong>Payments requiring review · All dates</strong>
+      <p>Check each payment in Razorpay before refunding. A processed full refund clears the entry.</p>
+      <table className="table">
+        <thead><tr><th>Payment</th><th>Booking</th><th>Charged</th><th>Refunded</th></tr></thead>
+        <tbody>{reviews.data.map(row => (
+          <tr key={row.id}>
+            <td>{row.id}</td><td>{row.booking}</td>
+            <td>{row.currency} {(row.amount / 100).toFixed(2)}</td>
+            <td>{row.currency} {(row.refunded / 100).toFixed(2)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </section>
   );
 }

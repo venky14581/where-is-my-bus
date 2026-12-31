@@ -92,6 +92,7 @@ class _TripControlsState extends ConsumerState<_TripControls> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final controller = ref.read(tripControllerProvider.notifier);
+      controller.retryPendingEnds(widget.bus.id);
       if (ref.read(tripControllerProvider).phase == TripPhase.idle &&
           controller.savedTripFor(widget.bus.id) != null) {
         _start();
@@ -303,7 +304,7 @@ class _RunningStatusState extends State<_RunningStatus> {
     // signal: readable at a glance from the driver's seat.
     final (background, foreground, icon) = !trip.online
         ? (scheme.errorContainer, scheme.onErrorContainer, Icons.signal_cellular_connected_no_internet_0_bar)
-        : sent == null
+        : sent == null || DateTime.now().difference(sent) >= const Duration(seconds: 30)
             ? (scheme.warningContainer, scheme.onWarningContainer, Icons.gps_not_fixed)
             : (scheme.successContainer, scheme.onSuccessContainer, Icons.sensors);
     return Column(

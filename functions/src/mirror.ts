@@ -30,3 +30,23 @@ export const mirrorBusDriver = onDocumentWritten('buses/{busId}', async (event) 
     await ref.remove();
   }
 });
+
+// The phone may lose power after Firestore syncs but before RTDB does.
+export const mirrorTripEnd = onDocumentWritten(
+  { document: 'trips/{tripId}', retry: true },
+  async (event) => {
+    const after = event.data?.after;
+    if (!after?.exists || after.get('status') !== 'ended') return;
+    const current = await after.ref.get();
+    if (!current.exists || current.get('status') !== 'ended') return;
+    const live = getDatabaseWithUrl(databaseUrl(), app).ref(`live/${current.get('busId')}`);
+    const end = current.get('endedAt').toMillis();
+    // Prime the transaction cache and recheck ownership on every conflict.
+    await live.get();
+    await live.transaction((value) => {
+      if (!value) return null;
+      if (value.tripId !== event.params.tripId || value.status === 'ended' || value.updatedAt > end) return;
+      return { ...value, status: 'ended', updatedAt: end };
+    });
+  },
+);

@@ -23,3 +23,34 @@ export async function claim(key: string): Promise<boolean> {
     throw e;
   }
 }
+
+// A lease lets a retried trigger recover after an interrupted invocation.
+// A completed marker (including legacy claims) suppresses duplicate events.
+export async function runAlert(key: string, occurred: string, work: () => Promise<void>) {
+  const ref = db.doc(`functionRuns/${key}`);
+  const acquired = await db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    if (previous.exists && !['processing', 'failed'].includes(previous.get('state'))) return false;
+    const now = Date.now();
+    if (previous.get('leaseUntil')?.toMillis() > now) throw new Error('Alert in progress');
+    if (now - Date.parse(occurred) > 15 * 60_000) {
+      tx.set(ref, { state: 'expired', expireAt: Timestamp.fromMillis(now + KEEP_MS) });
+      return false;
+    }
+    tx.set(ref, {
+      state: 'processing', at: FieldValue.serverTimestamp(),
+      leaseUntil: Timestamp.fromMillis(now + 120_000),
+      expireAt: Timestamp.fromMillis(now + KEEP_MS),
+      attempts: FieldValue.increment(1),
+    }, { merge: true });
+    return true;
+  });
+  if (!acquired) return;
+  try {
+    await work();
+    await ref.update({ state: 'completed', leaseUntil: null });
+  } catch (error) {
+    await ref.update({ state: 'failed', leaseUntil: null });
+    throw error;
+  }
+}

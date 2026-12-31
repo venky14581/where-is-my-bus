@@ -309,6 +309,11 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == uid;
     }
 
+    // Only the office sees gateway reconciliation records.
+    match /paymentEvents/{paymentId} {
+      allow read: if isOffice();
+    }
+
     // Evening seat bookings, one per student per trip. Made, paid and used
     // only through Cloud Functions; the ticket token is the student's own.
     match /bookings/{bookingId} {

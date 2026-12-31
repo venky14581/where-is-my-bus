@@ -63,15 +63,21 @@ class LiveBus {
     final updatedAt = value['updatedAt'];
     final status = value['status'];
     if (lat is! num || lng is! num || updatedAt is! num || status is! String) return null;
+    if (!lat.isFinite || lat.abs() > 90 || !lng.isFinite || lng.abs() > 180) return null;
+    if (!updatedAt.isFinite || updatedAt <= 0 || updatedAt > 8640000000000000) return null;
+    if (!const {'running', 'offline', 'ended'}.contains(status)) return null;
+    final trip = value['tripId'];
+    final speed = value['speed'];
+    final bearing = value['heading'];
     return LiveBus(
       busId: busId,
       lat: lat.toDouble(),
       lng: lng.toDouble(),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(updatedAt.toInt()),
       status: status,
-      tripId: value['tripId'] as String?,
-      speedMps: (value['speed'] as num?)?.toDouble() ?? 0,
-      heading: (value['heading'] as num?)?.toDouble() ?? 0,
+      tripId: trip is String ? trip : null,
+      speedMps: speed is num && speed.isFinite && speed >= 0 ? speed.toDouble() : 0,
+      heading: bearing is num && bearing.isFinite ? bearing.toDouble() : 0,
     );
   }
 }

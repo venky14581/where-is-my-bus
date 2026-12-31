@@ -108,7 +108,7 @@ class _MyBus extends ConsumerWidget {
             final running = live != null && live.stateAt(now) != BusLiveState.notRunning;
             return LayoutBuilder(
               builder: (context, constraints) {
-                final mapHeight = constraints.maxHeight * 0.42;
+                final mapHeight = constraints.maxHeight * (constraints.maxHeight < 700 ? 0.30 : 0.38);
                 return Stack(
                   children: [
                     Positioned(
@@ -141,6 +141,18 @@ class _MyBus extends ConsumerWidget {
                           else
                             LiveStatusLine(bus: live, serverNow: now),
                           const SizedBox(height: 16),
+                          _StopCard(
+                            route: route,
+                            stop: stop,
+                            busNumber: bus?.number,
+                            weekday: campusClock(now).weekday,
+                            usualDelay: learned?.delayByWeekday[campusClock(now).weekday],
+                            crowd: switch ((bus, live?.tripId)) {
+                              (final bus?, final tripId?) when running => _crowdOn(ref, tripId, bus.capacity),
+                              _ => null,
+                            },
+                          ),
+                          const SizedBox(height: 16),
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -166,17 +178,6 @@ class _MyBus extends ConsumerWidget {
                             ],
                           ),
                           const SizedBox(height: 16),
-                          _StopCard(
-                            route: route,
-                            stop: stop,
-                            busNumber: bus?.number,
-                            weekday: campusClock(now).weekday,
-                            usualDelay: learned?.delayByWeekday[campusClock(now).weekday],
-                            crowd: switch ((bus, live?.tripId)) {
-                              (final bus?, final tripId?) when running => _crowdOn(ref, tripId, bus.capacity),
-                              _ => null,
-                            },
-                          ),
                           // Rarely needed, so last: it should not push the arrival time down.
                           if (running) ...[
                             const SizedBox(height: 16),

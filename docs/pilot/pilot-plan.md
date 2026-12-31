@@ -36,6 +36,7 @@ The placeholder routes in the repo are not real. Do not pilot on them.
    ```
    RAZORPAY_KEY_ID=rzp_test_...
    RAZORPAY_KEY_SECRET=...
+   RAZORPAY_WEBHOOK_SECRET=...
    ```
 
 5. Deploy rules, functions and the dashboard (from the repo root):
@@ -199,3 +200,55 @@ From the project spec: whether guests should pay or ride free; booking closing 2
 or 30 minutes before; which other towns are served; the student email
 domain; and whether the problem statement matches what day scholars say
 (the survey asks).
+
+## Tracking recovery field test
+
+Start with two buses and 50 volunteer riders. Expand to three buses and 100
+riders after the office reviews the first two days. Keep payments in test mode.
+Deploy the Functions changes, including mirrorTripEnd, before distributing
+the app. Use a parked bus or a passenger operator for phone interactions.
+
+| Exercise | What the observer should see |
+| --- | --- |
+| Lock the driver phone for 20 minutes on a route | New fixes reach the office and students while the screen stays off |
+| Disable networking for two minutes, then reconnect | The office flags the outage. An old buffered position never appears as a fresh fix |
+| Interrupt location services, then restore them | The driver indicator changes after 30 seconds without an update. Tracking resumes without starting a new trip |
+| End offline and restart the app | The old journey stays closed locally. Reconnect and verify ended status in both databases |
+| End a test run with zero stop records and zero boardings | Tracking reports show all expected stops as missed. An unused scheduled reservation is excluded |
+| Send a test announcement to English and Tamil phones | Check each language, arrival time and duplicate count. Compare device receipt with push logs |
+
+Record one row per exercise in the office log. Include date, bus, phone model,
+OS version, network, expected and actual result, time to recover, and owner.
+Keep student names and device tokens out of the log. Check failed or expired
+functionRuns and the “Push retries exhausted” log daily. A completed function
+does not prove a phone displayed its alert.
+
+Pause expansion for any silent tracking failure, incorrect trip closure or
+missed safety notification. Use the published timetable and office phone
+during interruptions. Review stop coverage against the 95% target daily,
+including zero-record trips. Compare ETA predictions against later journeys
+held out of training before enabling learned times for another route.
+
+## Payment recovery drill
+
+Use a separate test-mode webhook secret. Configure automatic capture in Razorpay.
+After deploying Functions, register the HTTPS URL printed for razorpayWebhook
+and subscribe to payment.captured, refund.processed and refund.failed. Use the
+same webhook secret as the backend. Keep all keys out of source control.
+
+1. Book a new paid seat in test mode. Close the app after checkout succeeds.
+   Verify the booking becomes confirmed and reopening the app shows its QR.
+   Replay the signed event and verify the ticket token and seat count stay unchanged.
+2. Delay delivery until after an unpaid reservation expires. Check Reports →
+   Guest bookings → Payments requiring review. Confirm no extra seat was issued.
+3. Compare the payment ID, currency, charge and amount already refunded with
+   Razorpay. The office initiates a refund in Razorpay only after checking
+   the remaining balance and student record. The application never sends money.
+4. Verify a processed full refund clears the review, cancels an unused ticket
+   and returns its seat once. Used tickets retain boarding history. Partial or
+   failed refunds need office review. The guest chart shows fares on confirmed and used tickets,
+   so use gateway statements for net revenue.
+
+Only orders created after this deployment have paymentOrders mappings. Reconcile
+older transactions directly against Razorpay. If deliveries stop, check the
+gateway delivery log and replay failed events after fixing the configuration.

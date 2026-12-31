@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Transaction;
 import 'package:firebase_database/firebase_database.dart';
 
 import '../domain/fix.dart';
@@ -117,7 +117,14 @@ class FirebaseTripRepository implements TripRepository {
   @override
   Future<void> markLiveEnded({required String busId, required String tripId}) async {
     await _live(busId).onDisconnect().cancel();
-    await _live(busId).update({'status': 'ended', 'updatedAt': ServerValue.timestamp, 'tripId': tripId});
+    // A delayed disconnect cancellation may finish during another trip.
+    final live = _live(busId);
+    await live.runTransaction((value) {
+      if (value is! Map || value['tripId'] != tripId || value['status'] == 'ended') {
+        return Transaction.abort();
+      }
+      return Transaction.success({...value, 'status': 'ended', 'updatedAt': ServerValue.timestamp});
+    }, applyLocally: false);
   }
 
   @override

@@ -54,11 +54,28 @@ class ActiveTripStore {
 
   final SettingsStore _settings;
 
+  static const _pending = 'pendingTripEnds';
+
+  Map<String, String> pendingEnds() {
+    final raw = _settings.read(_pending);
+    if (raw == null) return {};
+    return Map<String, String>.from(jsonDecode(raw) as Map);
+  }
+
+  Future<void> queueEnd(ActiveTrip trip) => _settings.write(
+        _pending,
+        jsonEncode({...pendingEnds(), trip.tripId: trip.busId}),
+      );
+
+  Future<void> acknowledgeEnd(String id) =>
+      _settings.write(_pending, jsonEncode(pendingEnds()..remove(id)));
+
   ActiveTrip? read() {
     final raw = _settings.read(_key);
     if (raw == null) return null;
     try {
-      return ActiveTrip.tryFromJson(jsonDecode(raw));
+      final active = ActiveTrip.tryFromJson(jsonDecode(raw));
+      return pendingEnds().containsKey(active?.tripId) ? null : active;
     } on FormatException {
       return null;
     }

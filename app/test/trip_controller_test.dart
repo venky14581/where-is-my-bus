@@ -162,6 +162,34 @@ void main() {
     expect(h.repo.armed, ['bus-01']); // armed once the pending point is written
   });
 
+  test('reconnecting after a long outage waits for a fresh fix', () async {
+    await h.start();
+    h.repo.setOnline(false);
+    await h.pump();
+    await h.fix(10.999);
+    h.clock.advance(const Duration(minutes: 2));
+    h.repo.setOnline(true);
+    await h.pump();
+    expect(h.repo.published, isEmpty);
+    await h.fix(10.9982);
+    expect(h.repo.published.single.lat, 10.9982);
+  });
+
+  test('an unconfirmed end survives until the next successful sync', () async {
+    await h.start();
+    h.repo.failEnd = true;
+    await h.controller.end();
+    await h.pump();
+    final store = h.container.read(activeTripStoreProvider);
+    expect(store.pendingEnds().values, ['bus-01']);
+    expect(h.controller.savedTripFor('bus-01'), isNull);
+    h.repo.failEnd = false;
+    h.controller.retryPendingEnds('bus-01');
+    await h.pump();
+    expect(store.pendingEnds(), isEmpty);
+    expect(h.repo.ended, ['2026-10-10_bus-01_toCampus']);
+  });
+
   test('ending marks the bus ended, closes the trip and stops the service', () async {
     await h.start();
     await h.fix(10.999);

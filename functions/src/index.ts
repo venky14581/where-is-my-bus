@@ -2,10 +2,10 @@
 // report or an announcement, never on a position update (see project specification).
 
 export { createDriver, setDriverPin } from './drivers.js';
-export { mirrorBusDriver } from './mirror.js';
+export { mirrorBusDriver, mirrorTripEnd } from './mirror.js';
 export { issuePassSecret, scanPass } from './boarding.js';
 export { cancelHold, countTripSeats, holdSeat, releasePassedHolds } from './holds.js';
-export { bookSeat, cancelBooking, createEveningTrips, expireBookings, payBooking } from './bookings.js';
+export { razorpayWebhook, bookSeat, cancelBooking, createEveningTrips, expireBookings, payBooking } from './bookings.js';
 export { noteTraffic, setNotRiding } from './smart.js';
 export { onSafetyEvent, sendSos, shareTrip, viewSharedTrip } from './safety.js';
 
@@ -29,7 +29,7 @@ import {
 } from './audience.js';
 import type { Language, MessageParams } from './messages.js';
 import { deliver, type Recipient } from './push.js';
-import { claim } from './runs.js';
+import { runAlert } from './runs.js';
 import { remindToLeave, type Walker } from './smart.js';
 
 
@@ -65,8 +65,9 @@ function recipients(students: Student[], kind: AlertKind, now: Date): Recipient[
 }
 
 /** Adds to the in-app alerts list that every rider of the route can read. */
-async function postToFeed(routeId: string | null, kind: AlertKind, params: MessageParams, tripId?: string) {
-  await db.collection('alerts').add({
+async function postToFeed(routeId: string | null, kind: AlertKind, params: MessageParams, tripId?: string, key?: string) {
+  const feed = db.collection('alerts');
+  await (key ? feed.doc(key) : feed.doc()).set({
     routeId,
     kind,
     params,
@@ -98,7 +99,7 @@ async function tripContext(tripId: string) {
  * is either created running or, for evening trips made ahead for booking,
  * goes from scheduled to running. Resuming an ended trip is not a start.
  */
-export const onTripStarted = onDocumentWritten('trips/{tripId}', async (event) => {
+export const onTripStarted = onDocumentWritten({ document: 'trips/{tripId}', retry: true }, async (event) => {
   const before = event.data?.before;
   const after = event.data?.after;
   if (after?.get('status') !== 'running') return;
@@ -108,20 +109,22 @@ export const onTripStarted = onDocumentWritten('trips/{tripId}', async (event) =
   if (after.get('startedAt') == null) await after.ref.update({ startedAt: FieldValue.serverTimestamp() });
   const ctx = await tripContext(tripId);
   if (!ctx || ctx.trip.status !== 'running') return;
-  if (!(await claim(`tripStarted_${tripId}`))) return;
-  const params = { busNumber: ctx.busNumber, routeName: ctx.routeName };
-  await postToFeed(ctx.routeId, 'tripStarted', params, tripId);
-  const students = await studentsOn(ctx.routeId);
-  await deliver({
-    db,
-    messaging: getMessaging,
-    recipients: recipients(students, 'tripStarted', new Date()),
-    kind: 'tripStarted',
-    params,
-    data: { tripId, routeId: ctx.routeId },
+  const key = `tripStarted_${tripId}`;
+  await runAlert(key, event.time, async () => {
+    const params = { busNumber: ctx.busNumber, routeName: ctx.routeName };
+    await postToFeed(ctx.routeId, 'tripStarted', params, tripId, key);
+    const students = await studentsOn(ctx.routeId);
+    await deliver({
+      db,
+      messaging: getMessaging,
+      recipients: recipients(students, 'tripStarted', new Date()),
+      kind: 'tripStarted',
+      params,
+      data: { tripId, routeId: ctx.routeId },
+    });
+    // The bus sets off from its first stop: riders further on may need to leave now.
+    await remindToLeave({ ...ctx, tripId, reachedIndex: 0, riders: students, now: new Date() });
   });
-  // The bus sets off from its first stop: riders further on may need to leave now.
-  await remindToLeave({ ...ctx, tripId, reachedIndex: 0, riders: students, now: new Date() });
 });
 
 /**
@@ -195,39 +198,43 @@ export const onStopReached = onDocumentCreated('trips/{tripId}/stopTimes/{stopId
 });
 
 /** The driver tapped Running late or Breakdown. */
-export const onDriverReport = onDocumentCreated('trips/{tripId}/reports/{reportId}', async (event) => {
+export const onDriverReport = onDocumentCreated({ document: 'trips/{tripId}/reports/{reportId}', retry: true }, async (event) => {
   const tripId = event.params.tripId;
   const type = event.data?.get('type');
   if (type !== 'late' && type !== 'breakdown') return;
   const ctx = await tripContext(tripId);
   if (!ctx) return;
-  if (!(await claim(`report_${tripId}_${event.params.reportId}`))) return;
-  const params = { busNumber: ctx.busNumber, routeName: ctx.routeName };
-  await postToFeed(ctx.routeId, type, params, tripId);
-  await deliver({
-    db,
-    messaging: getMessaging,
-    recipients: recipients(await studentsOn(ctx.routeId), type, new Date()),
-    kind: type,
-    params,
-    data: { tripId, routeId: ctx.routeId },
+  const key = `report_${tripId}_${event.params.reportId}`;
+  await runAlert(key, event.time, async () => {
+    const params = { busNumber: ctx.busNumber, routeName: ctx.routeName };
+    await postToFeed(ctx.routeId, type, params, tripId, key);
+    await deliver({
+      db,
+      messaging: getMessaging,
+      recipients: recipients(await studentsOn(ctx.routeId), type, new Date()),
+      kind: type,
+      params,
+      data: { tripId, routeId: ctx.routeId },
+    });
   });
 });
 
 /** The transport office posted an announcement, to one route or to all. */
-export const onAnnouncement = onDocumentCreated('announcements/{id}', async (event) => {
+export const onAnnouncement = onDocumentCreated({ document: 'announcements/{id}', retry: true }, async (event) => {
   const data = event.data?.data();
   if (!data) return;
-  if (!(await claim(`announcement_${event.params.id}`))) return;
-  const routeId = typeof data.routeId === 'string' ? data.routeId : null;
-  const students = routeId ? await studentsOn(routeId) : await allStudents();
-  logger.info(`Announcement ${event.params.id} to ${students.length} students`);
-  await deliver({
-    db,
-    messaging: getMessaging,
-    recipients: recipients(students, 'announcement', new Date()),
-    kind: 'announcement',
-    params: { title: String(data.title ?? ''), body: String(data.body ?? '') },
-    data: { announcementId: event.params.id, ...(routeId ? { routeId } : {}) },
+  const key = `announcement_${event.params.id}`;
+  await runAlert(key, event.time, async () => {
+    const routeId = typeof data.routeId === 'string' ? data.routeId : null;
+    const students = routeId ? await studentsOn(routeId) : await allStudents();
+    logger.info(`Announcement ${event.params.id} to ${students.length} students`);
+    await deliver({
+      db,
+      messaging: getMessaging,
+      recipients: recipients(students, 'announcement', new Date()),
+      kind: 'announcement',
+      params: { title: String(data.title ?? ''), body: String(data.body ?? '') },
+      data: { announcementId: event.params.id, ...(routeId ? { routeId } : {}) },
+    });
   });
 });

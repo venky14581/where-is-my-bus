@@ -35,6 +35,7 @@ class FakeTripRepository implements TripRepository {
   final liveEnded = <String>[];
   final armed = <String>[];
   final stopArrivals = <String>[];
+  bool failEnd = false;
   bool failStart = false;
   final _connection = StreamController<bool>.broadcast();
 
@@ -47,7 +48,10 @@ class FakeTripRepository implements TripRepository {
   }
 
   @override
-  Future<void> endTrip(String tripId) async => ended.add(tripId);
+  Future<void> endTrip(String tripId) async {
+    if (failEnd) throw Exception('offline');
+    ended.add(tripId);
+  }
 
   @override
   Future<void> publishPosition({required String busId, required String tripId, required Fix fix}) async =>

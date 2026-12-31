@@ -83,6 +83,9 @@ class TripState {
 class TripController extends Notifier<TripState> {
   static const minSendInterval = Duration(milliseconds: 900);
 
+  final _closing = <String, Future<bool>>{};
+  final _retries = <String, Timer>{};
+  Timer? _gpsRetry;
   StreamSubscription<Fix>? _fixes;
   StreamSubscription<bool>? _connection;
   FixFilter _filter = FixFilter();
@@ -101,7 +104,12 @@ class TripController extends Notifier<TripState> {
 
   @override
   TripState build() {
-    ref.onDispose(_stopListening);
+    ref.onDispose(() {
+      _stopListening();
+      for (final timer in _retries.values) {
+        timer.cancel();
+      }
+    });
     return const TripState();
   }
 
@@ -125,10 +133,19 @@ class TripController extends Notifier<TripState> {
     final now = _now();
     final direction = directionAt(now);
     final tripId = tripIdFor(busId: bus.id, local: now, direction: direction);
+    // Never let a delayed end overwrite a restart of the same journey.
+    if (_store.pendingEnds().containsKey(tripId)) {
+      final synced = await _syncEnd(tripId).timeout(const Duration(seconds: 10), onTimeout: () => false);
+      if (!synced) {
+        state = const TripState(problem: TripProblem.startFailed);
+        return;
+      }
+    }
     final saved = _store.read();
     if (saved != null && saved.tripId != tripId) {
       // A trip left running from earlier, e.g. the morning trip never ended.
-      unawaited(_repo.endTrip(saved.tripId).catchError((_) {}));
+      await _store.queueEnd(saved);
+      unawaited(_syncEnd(saved.tripId));
     }
 
     try {
@@ -191,7 +208,26 @@ class TripController extends Notifier<TripState> {
       totalStops: stops.stops.length,
     );
     _connection = _repo.connection().listen(_onConnection);
-    _fixes = location.fixes(route: route, direction: active.direction).listen(_onFix);
+    void listenForFixes() {
+      if (_active?.tripId != active.tripId) return;
+      void retry() {
+        if (_active?.tripId != active.tripId) return;
+        _gpsRetry?.cancel();
+        _gpsRetry = Timer(const Duration(seconds: 10), listenForFixes);
+      }
+
+      _fixes = location.fixes(route: route, direction: active.direction).listen(
+        _onFix,
+        onDone: location is DeviceLocationSource ? retry : null,
+        onError: (Object error) {
+          debugPrint('Location stream interrupted: $error');
+          retry();
+        },
+        cancelOnError: true,
+      );
+    }
+
+    listenForFixes();
   }
 
   void _onConnection(bool online) {
@@ -203,7 +239,10 @@ class TripController extends Notifier<TripState> {
       return;
     }
     final pending = _pending;
-    if (pending != null) _send(pending);
+    _pending = null;
+    if (pending != null && _now().difference(pending.time) < const Duration(seconds: 30)) {
+      _send(pending);
+    }
   }
 
   void _onFix(Fix fix) {
@@ -211,6 +250,8 @@ class TripController extends Notifier<TripState> {
     final stops = _stops;
     if (active == null || stops == null) return;
 
+    // A cached reading after a GPS restart must not appear live.
+    if (_now().difference(fix.time) >= const Duration(seconds: 30)) return;
     switch (_filter.check(fix)) {
       case FixVerdict.mocked:
         state = state.copyWith(mockDetected: true);
@@ -248,13 +289,14 @@ class TripController extends Notifier<TripState> {
       );
     }
 
-    final last = _lastSendAt;
-    if (last != null && _now().difference(last) < minSendInterval) return;
+
     if (!state.online) {
       // Keep only the newest point; it goes out when the signal returns.
       _pending = fix;
       return;
     }
+    final last = _lastSendAt;
+    if (last != null && _now().difference(last) < minSendInterval) return;
     _send(fix);
   }
 
@@ -262,7 +304,7 @@ class TripController extends Notifier<TripState> {
     final active = _active;
     if (active == null) return;
     _pending = null;
-    _lastSendAt = _now();
+    final attempt = _lastSendAt = _now();
     _repo.publishPosition(busId: active.busId, tripId: active.tripId, fix: fix).then((_) {
       if (_active?.tripId != active.tripId) return;
       state = state.copyWith(lastSentAt: _now());
@@ -279,7 +321,7 @@ class TripController extends Notifier<TripState> {
       // Handlers must not return a value here: `then` would throw instead of
       // keeping the point for the next try.
       debugPrint('Sending the bus position failed: $e');
-      _pending ??= fix;
+      if (_active?.tripId == active.tripId && _lastSendAt == attempt) _pending ??= fix;
     });
   }
 
@@ -297,20 +339,48 @@ class TripController extends Notifier<TripState> {
     }
   }
 
+  void retryPendingEnds(String busId) {
+    for (final entry in _store.pendingEnds().entries) {
+      if (entry.value == busId) unawaited(_syncEnd(entry.key));
+    }
+  }
+
+  Future<bool> _syncEnd(String id) => _closing.putIfAbsent(id, () async {
+        _retries.remove(id)?.cancel();
+        try {
+          final store = _store;
+          await _repo.endTrip(id);
+          await store.acknowledgeEnd(id);
+          return true;
+        } catch (error) {
+          debugPrint('Trip completion pending for $id: $error');
+          if (ref.mounted) {
+            _retries[id] = Timer(const Duration(minutes: 1), () => unawaited(_syncEnd(id)));
+          }
+          return false;
+        } finally {
+          _closing.remove(id);
+        }
+      });
+
   Future<void> end() async {
     final active = _active;
     if (state.phase != TripPhase.running || active == null) return;
     _stopListening();
-    // Not awaited: both writes queue while offline and must not keep the
-    // driver waiting at the end of the route.
-    unawaited(_repo.markLiveEnded(busId: active.busId, tripId: active.tripId).catchError((_) {}));
-    unawaited(_repo.endTrip(active.tripId).catchError((_) {}));
+    // Persist intent before removing the resume marker. Only Firestore
+    // needs replay: mirrorTripEnd closes the matching live record.
+    await _store.queueEnd(active);
     await _store.clear();
+    unawaited(_syncEnd(active.tripId));
+    unawaited(_repo.markLiveEnded(busId: active.busId, tripId: active.tripId).catchError((Object error) {
+      debugPrint('Waiting for server to close live tracking: $error');
+    }));
     await ref.read(tripKeepAliveProvider).stop().catchError((_) {});
     state = const TripState();
   }
 
   void _stopListening() {
+    _gpsRetry?.cancel();
     _fixes?.cancel();
     _connection?.cancel();
     _fixes = null;

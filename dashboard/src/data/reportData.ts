@@ -1,3 +1,4 @@
+import { includeJourney } from '../lib/tripSelection';
 import { useCallback, useEffect, useState } from 'react';
 import { collection, getDocs, query, where, type Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -58,10 +59,20 @@ export function useReportData(from: string, to: string): ReportData {
         getDocs(query(collection(db, 'trips'), where('date', '>=', from), where('date', '<=', to))),
         getDocs(query(collection(db, 'bookings'), where('date', '>=', from), where('date', '<=', to))),
       ]);
-      const records = await Promise.all(trips.docs.map((t) => loadTrip(t.id, t.data())));
+      const journeys = trips.docs.filter((t) => t.get('status') !== 'scheduled');
+      const records: TripRecord[] = [];
+      // Bound parallel subcollection queries even for a month of fleet data.
+      for (let i = 0; i < journeys.length; i += 8) {
+        if (cancelled) break;
+        const batch = journeys.slice(i, i + 8);
+        const loaded = await Promise.all(batch.map((t) => loadTrip(t.id, t.data())));
+        loaded.forEach((trip, index) => {
+          const hasRecords = Object.keys(trip.stopTimes).length > 0 || trip.boardings.length > 0;
+          if (includeJourney(batch[index].get('status'), hasRecords)) records.push(trip);
+        });
+      }
       return {
-        // Evening trips made ahead for booking but never driven have nothing to show.
-        trips: records.filter((t) => Object.keys(t.stopTimes).length > 0 || t.boardings.length > 0),
+        trips: records,
         bookings: bookings.docs.map((b) => ({
           tripId: String(b.get('tripId') ?? ''),
           routeId: String(b.get('routeId') ?? ''),

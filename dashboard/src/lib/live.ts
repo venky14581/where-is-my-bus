@@ -22,6 +22,9 @@ export function parseLive(value: unknown): LiveBus[] {
   for (const [busId, raw] of Object.entries(value as Record<string, unknown>)) {
     const v = raw as Record<string, unknown> | null;
     if (!v || typeof v.lat !== 'number' || typeof v.lng !== 'number' || typeof v.updatedAt !== 'number' || typeof v.status !== 'string') continue;
+    if (!Number.isFinite(v.lat) || Math.abs(v.lat) > 90 || !Number.isFinite(v.lng) || Math.abs(v.lng) > 180) continue;
+    if (!Number.isFinite(v.updatedAt) || v.updatedAt <= 0 || v.updatedAt > 8640000000000000) continue;
+    if (!['running', 'offline', 'ended'].includes(v.status)) continue;
     result.push({
       busId,
       lat: v.lat,
@@ -29,7 +32,7 @@ export function parseLive(value: unknown): LiveBus[] {
       updatedAt: v.updatedAt,
       status: v.status,
       tripId: typeof v.tripId === 'string' ? v.tripId : null,
-      speedMps: typeof v.speed === 'number' ? v.speed : 0,
+      speedMps: typeof v.speed === 'number' && Number.isFinite(v.speed) && v.speed >= 0 ? v.speed : 0,
     });
   }
   return result;

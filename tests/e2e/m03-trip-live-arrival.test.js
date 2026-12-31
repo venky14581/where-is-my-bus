@@ -75,7 +75,7 @@ test('when the driver loses connection the bus shows offline', async () => {
 
 test('the driver ends the trip and can resume it', async () => {
   await updateDoc(doc(driver.db, `trips/${TRIP}`), { status: 'ended', endedAt: serverTimestamp() });
-  await update(ref(driver.rtdb, 'live/bus-01'), { status: 'ended', updatedAt: rtdbNow(), tripId: TRIP });
+  await waitFor(async () => (await admin.rtdb.ref('live/bus-01/status').get()).val() === 'ended', { what: 'mirrored trip end' });
   const ended = (await admin.db.doc(`trips/${TRIP}`).get()).data();
   expect(ended.status).toBe('ended');
   expect(ended.endedAt).toBeTruthy();
