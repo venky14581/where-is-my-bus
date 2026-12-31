@@ -28,6 +28,14 @@ The [local observer](../../scripts/check-tracking.mjs) tracks arrival gaps witho
 
 The [emulator test](https://github.com/venky14581/where-is-my-bus/actions/runs/52993617317/job/164082136196) passed with the observer reading a 10-second stream of synthetic fixes. It verified receipt of multiple updates and checked the summary for coordinate leakage.
 
+## Android cloud rehearsal passed
+
+The [Android 14 virtual device](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527/job/164094426442) ran the [demo APK](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003) against disposable Firebase services. The driver signed in, selected English and started a simulated trip. The observer received **45 updates over 45.001 seconds** with the display asleep. The longest gap was **1.014 seconds**. Firestore and Realtime Database both confirmed the trip ended. All six selected jobs passed in [run 52997281527](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527). The APK was reused, so the packaging job was skipped.
+
+In the [earlier drill without Functions](https://github.com/venky14581/where-is-my-bus/actions/runs/52996452193/job/164091646294), the UI returned to Start Trip but the live record did not confirm closure within 12 seconds. The successful drill included the trip-end mirror and allowed up to 45 seconds for both stores. This leaves phone-only closure during backend outages unverified.
+
+[Repeat this rehearsal](../pilot/cloud-android.md) · [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527/artifacts/18342939342) (seven-day retention). These results measure synthetic position delivery, not physical GPS or battery performance.
+
 ## Field verification
 
 Lock the phone for 20 minutes. Disconnect for two minutes, end offline and restart. Verify both databases eventually show the trip ended and the following trip stays live.

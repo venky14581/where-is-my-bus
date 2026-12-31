@@ -16,6 +16,12 @@ Local Flutter and emulator downloads returned HTTP 403. GitHub runners provided 
 
 The [follow-up verification run](https://github.com/venky14581/where-is-my-bus/actions/runs/52993617317) passed all five test jobs on `acd2122`. This includes 57 backend tests, 17 tooling tests and the new Firebase tracking observer exercise. APK packaging ran separately on identical app sources.
 
+## Android cloud rehearsal passed
+
+The [Android 14 virtual device](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527/job/164094426442) ran the [demo APK](https://github.com/venky14581/where-is-my-bus/actions/runs/52992556003) against disposable Firebase services. The driver signed in, selected English and started a simulated trip. The observer received **45 updates over 45.001 seconds** with the display asleep. The longest gap was **1.014 seconds**. Firestore and Realtime Database both confirmed the trip ended. All six selected jobs passed in [run 52997281527](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527). The APK was reused, so the packaging job was skipped.
+
+[Repeat this rehearsal](../pilot/cloud-android.md) · [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/52997281527/artifacts/18342939342) (seven-day retention). These results measure synthetic position delivery, not physical GPS or battery performance.
+
 ## Before a live pilot
 
 - **Drivers** should exercise screen-off GPS, reconnection and restart on the actual phones.
