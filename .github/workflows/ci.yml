@@ -215,7 +215,7 @@ jobs:
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-v1
-      - run: npm ci && npm install -g firebase-tools@14.27.0
+      - run: npm ci && npm --prefix functions ci && npm --prefix functions run build && npm install -g firebase-tools@14.27.0
       - name: Install the demo on the virtual phone
         run: |
           for attempt in {1..80}; do
@@ -231,9 +231,11 @@ jobs:
           done
           adb shell input keyevent 82
           bash .github/scripts/check.sh adb install -g demo/app-debug.apk
-          for port in 8080 9000 9099; do adb reverse tcp:$port tcp:$port; done
+          for port in 8080 9000 9099 5001; do adb reverse tcp:$port tcp:$port; done
       - name: Drive against disposable demo services
-        run: bash .github/scripts/check.sh firebase emulators:exec --project demo-whereismybus --only auth,firestore,database 'npm run seed && python3 scripts/cloud-driver.py'
+        env:
+          FUNCTIONS_DISCOVERY_TIMEOUT: '60'
+        run: bash .github/scripts/check.sh firebase emulators:exec --project demo-whereismybus --only auth,firestore,database,functions 'npm run seed && python3 scripts/cloud-driver.py'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

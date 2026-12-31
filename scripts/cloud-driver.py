@@ -77,6 +77,8 @@ def drive():
     (out / 'timing.txt').write_text(result.stdout)
     if result.returncode:
         raise RuntimeError('Screen-off observer failed ' + result.stdout + result.stderr)
+    timing = json.loads(result.stdout.strip().splitlines()[-1])
+    print(f"::notice::Screen off for {timing['seconds']}s, {timing['updates']} updates, longest gap {timing['longestGapSeconds']}s", flush=True)
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
     find('End Trip')
@@ -84,14 +86,20 @@ def drive():
     find('End Trip')
     find('Start Trip', False)
     screen('ended')
-    url = 'http://127.0.0.1:9000/live/bus-01/status.json?ns=demo-whereismybus-default-rtdb'
-    request = urllib.request.Request(url, headers={'Authorization': 'Bearer owner'})
-    for _ in range(12):
-        with urllib.request.urlopen(request, timeout=4) as response:
-            if json.load(response) == 'ended':
-                return
+    def read(url):
+        request = urllib.request.Request(url, headers={'Authorization': 'Bearer owner'})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return json.load(response)
+
+    for _ in range(45):
+        live = read('http://127.0.0.1:9000/live/bus-01.json?ns=demo-whereismybus-default-rtdb')
+        trip = read('http://127.0.0.1:8080/v1/projects/demo-whereismybus/databases/(default)/documents/trips/' + live['tripId'])
+        status = trip['fields']['status']['stringValue']
+        if live['status'] == status == 'ended':
+            print('::notice::Both RTDB and Firestore confirmed trip end.', flush=True)
+            return
         time.sleep(1)
-    raise RuntimeError('Trip still live after confirmation')
+    raise RuntimeError(f"End confirmation failed. RTDB {live['status']}, Firestore {status}")
 
 
 try:
