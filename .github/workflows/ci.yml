@@ -278,7 +278,7 @@ jobs:
           flutter-version: '3.38.3'
           cache: true
       - run: flutter pub get
-      - name: Build with a temporary key and compare signer fingerprints
+      - name: Build with a temporary key and export the public certificate
         run: |
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/rehearsal.p12"
           export ANDROID_KEY_ALIAS=rehearsal
@@ -287,9 +287,25 @@ jobs:
           echo "::add-mask::$ANDROID_STORE_PASSWORD"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
           keytool -genkeypair -storetype PKCS12 -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_STORE_PASSWORD -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Disposable CI Test'
+          keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_STORE_PASSWORD -file "$RUNNER_TEMP/expected.der"
           bash ../.github/scripts/check.sh flutter build apk --release --target-platform android-arm64
+      - name: Verify the release APK signature against the temporary certificate
+        run: |
+          set -eo pipefail
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$apk" || { echo "::error::Release APK missing at $apk"; exit 1; }
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          expected=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_STORE_PASSWORD | sha256sum | cut -d' ' -f1)
-          actual=$("$signer" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
-          test "$actual" = "$expected"
+          test -x "$signer" || { echo "::error::Missing apksigner"; exit 1; }
+          bash ../.github/scripts/check.sh "$signer" verify --print-certs-pem "$apk" > "$RUNNER_TEMP/certificates.txt" || {
+            echo "::error::APK verification failed: $(head -c 280 "$RUNNER_TEMP/certificates.txt")"
+            exit 1
+          }
+          openssl x509 -in "$RUNNER_TEMP/certificates.txt" -outform DER -out "$RUNNER_TEMP/actual.der" || {
+            echo "::error::Signer certificate could not be decoded"
+            exit 1
+          }
+          cmp "$RUNNER_TEMP/expected.der" "$RUNNER_TEMP/actual.der" || {
+            echo "::error::Unexpected APK signer: $(openssl x509 -inform DER -in "$RUNNER_TEMP/actual.der" -noout -subject)"
+            exit 1
+          }
           echo '::notice::APK signature verified against the disposable CI key.'
