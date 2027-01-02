@@ -1,5 +1,6 @@
 """Drive a disposable Android emulator through the demo driver's trip."""
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -47,10 +48,33 @@ def find(label, tap=True, field=None):
     raise RuntimeError(f'Awaiting {label}, found {visible[-10:]}')
 
 
+def read(url):
+    request = urllib.request.Request(url, headers={'Authorization': 'Bearer owner'})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
+LIVE = 'http://127.0.0.1:9000/live/bus-01.json?ns=demo-whereismybus-default-rtdb'
+TRIPS = 'http://127.0.0.1:8080/v1/projects/demo-whereismybus/databases/(default)/documents/trips/'
+PACKAGE = 'edu.amrita.where_is_my_bus'
+
+
+def connect():
+    relay = subprocess.Popen(['python3', 'scripts/demo-relay.py'], stdout=subprocess.PIPE, text=True)
+    if relay.stdout.readline().strip() != 'ready':
+        raise RuntimeError('Demo relay did not start')
+    for port in (8080, 9000, 9099, 5001):
+        adb('reverse', f'tcp:{port}', f'tcp:{port + 10000}')
+    return relay
+
+
 def drive():
     if shell('getprop', 'ro.kernel.qemu') != '1':
         raise RuntimeError('This drill requires an Android emulator')
-    shell('am', 'start', '-W', '-n', 'edu.amrita.where_is_my_bus/.MainActivity')
+    offline = os.getenv('OFFLINE_END') == 'true'
+    if offline:
+        relay = connect()
+    shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
     time.sleep(7)
     find("I'm a driver")
     find('Driver ID', field=0)
@@ -81,21 +105,39 @@ def drive():
     print(f"::notice::Screen off for {timing['seconds']}s, {timing['updates']} updates, longest gap {timing['longestGapSeconds']}s", flush=True)
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
+    trip_id = read(LIVE)['tripId']
+    if offline:
+        relay.terminate()
+        relay.wait(timeout=5)
+        time.sleep(3)
+        before = read(LIVE)['updatedAt']
+        time.sleep(31)
+        if read(LIVE)['updatedAt'] != before:
+            raise RuntimeError('Phone still delivering positions during outage')
     find('End Trip')
     find('End this trip?', False)
     find('End Trip')
     find('Start Trip', False)
     screen('ended')
-    def read(url):
-        request = urllib.request.Request(url, headers={'Authorization': 'Bearer owner'})
-        with urllib.request.urlopen(request, timeout=5) as response:
-            return json.load(response)
+    if offline:
+        if read(TRIPS + trip_id)['fields']['status']['stringValue'] != 'running':
+            raise RuntimeError('End already reached Firestore before reconnect')
+        shell('am', 'force-stop', PACKAGE)
+        relay = connect()
+        shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+        find('Start Trip', False)
+        print('::notice::Verified interrupted updates and offline trip end before cold restart.', flush=True)
 
     for _ in range(45):
-        live = read('http://127.0.0.1:9000/live/bus-01.json?ns=demo-whereismybus-default-rtdb')
-        trip = read('http://127.0.0.1:8080/v1/projects/demo-whereismybus/databases/(default)/documents/trips/' + live['tripId'])
+        live = read(LIVE)
+        if live['tripId'] != trip_id:
+            raise RuntimeError('Trip ID changed during recovery')
+        trip = read(TRIPS + trip_id)
         status = trip['fields']['status']['stringValue']
         if live['status'] == status == 'ended':
+            if offline:
+                relay.terminate()
+                relay.wait(timeout=5)
             print('::notice::Both RTDB and Firestore confirmed trip end.', flush=True)
             return
         time.sleep(1)
