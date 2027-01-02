@@ -5,6 +5,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseStore = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseStorePassword = System.getenv("ANDROID_STORE_PASSWORD")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val signingReady = listOf(releaseStore, releaseAlias, releaseStorePassword, releaseKeyPassword)
+    .all { !it.isNullOrBlank() }
+
 android {
     namespace = "edu.amrita.where_is_my_bus"
     compileSdk = flutter.compileSdkVersion
@@ -32,12 +39,28 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("pilot") {
+            if (signingReady) {
+                storeFile = file(requireNotNull(releaseStore))
+                storePassword = releaseStorePassword
+                keyAlias = releaseAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("pilot")
         }
+    }
+}
+
+// Leave development builds independent of the release key.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        check(signingReady) { "Release signing credentials missing. See docs/pilot/pilot-plan.md." }
     }
 }
 
