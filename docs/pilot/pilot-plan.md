@@ -113,7 +113,31 @@ The seed script only works on the emulators. For the real project, once:
 1. Install Android Studio (it brings the Android SDK), then `flutter doctor`.
 2. In `app/`: `flutterfire configure --project <project-id>` (the app stops
    using the emulators by itself).
-3. Build:
+3. Prepare the approved signing key outside the repository. Load these
+   four environment variables from the team's secret manager into the build
+   process. Do not paste keys or passwords into chat or commit them.
+
+   | Variable | Value |
+   | --- | --- |
+   | `ANDROID_KEYSTORE_PATH` | Absolute path to the existing keystore |
+   | `ANDROID_KEY_ALIAS` | Alias of the pilot signing key |
+   | `ANDROID_STORE_PASSWORD` | Keystore password |
+   | `ANDROID_KEY_PASSWORD` | Private key password |
+
+   Release builds require these variables. The debug APK and the temporary
+   CI key cannot be used to update an existing signed deployment. Preserve
+   the approved key and its certificate fingerprint for updates.
+
+   From the repository root run `npm run pilot:config`. This is a local
+   consistency check for the dashboard web settings, Android Firebase
+   options and google-services.json, test payment settings, key presence and
+   imported routes. It reads `dashboard/.env.local` and `functions/.env`.
+   It does not validate provider credentials, authorize deployment or check
+   real account permissions. Use `npm run pilot-check` with the project ID
+   and RTDB URL for the separate read-only database checks.
+
+   From `app/`, build only after configuring the approved pilot project.
+
 
    ```bash
    flutter build apk --release --dart-define=SHARE_BASE_URL=https://<project-id>.web.app
@@ -125,6 +149,19 @@ The seed script only works on the emulators. For the real project, once:
    on a charger in the bus.
 5. Students: share the APK (or an internal-testing track on Google Play).
    They sign up with their college email.
+
+### Verify Android notifications on the test project
+
+Enable the Firebase Cloud Messaging API in the authorized pilot project.
+Verify that the Android app registration uses `edu.amrita.where_is_my_bus`
+and that the deployed Functions use the same project as the device.
+Use an opted-in test student on a device with Google Play services. Grant
+notification permission and confirm a recent record under
+`users/<uid>/devices`. Do not copy device tokens into reports.
+Send a test-only message to this single test device from Firebase Console.
+Check delivery both in foreground and with the screen locked, then verify a
+route alert with just the seeded pilot group. Record receipt time, language
+and duplicate count. The emulator push log cannot verify OS delivery.
 
 ## 3. Phone checks before students (one dry run, no riders)
 

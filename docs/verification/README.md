@@ -27,7 +27,13 @@ The [follow-up verification run](https://github.com/venky14581/where-is-my-bus/a
 
 The driver now keeps a listener attached while closing the live record. This prevents an empty initial cache from aborting the transaction. The transaction still checks the trip ID before each write. The backend mirror remains a fallback.
 
-[All six selected checks passed](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284). [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284/artifacts/18344752232) and the APK have seven-day retention. [Repeat the drill](../pilot/cloud-android.md#isolate-android-trip-closure) to test another build. Both databases were reachable during this test. Full network loss and physical-device GPS remain separate field exercises.
+[All six selected checks passed](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284). [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284/artifacts/18344752232) and the APK have seven-day retention. [Repeat the drill](../pilot/cloud-android.md#isolate-android-trip-closure) to test another build. Both databases were reachable during this test. See the separate Firebase interruption exercise below. Physical-device GPS and mobile-network handoffs still need field testing.
+
+## Offline trip end and cold restart passed
+
+[Android 14 cloud rehearsal](https://github.com/venky14581/where-is-my-bus/actions/runs/53314014236/job/165107384401) · [Timing and screenshots](https://github.com/venky14581/where-is-my-bus/actions/runs/53314014236/artifacts/18472171604) · [Repeat the drill](../pilot/cloud-android.md#end-a-trip-offline-and-restart)
+
+The app delivered 45 simulated fixes in 45.003 seconds with the screen asleep. The longest gap was 1.009 seconds. The test then cut all four Firebase connections, confirmed a 31-second gap in updates, and ended the trip offline. Firestore still showed the trip running. After a force-stop, reconnection and cold restart, both Firestore and Realtime Database reported the original trip ended. The backend mirror was enabled for this exercise.
 
 ## Earlier rehearsal with Cloud Functions
 

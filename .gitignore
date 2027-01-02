@@ -20,3 +20,9 @@ Thumbs.db
 ml/.venv/
 ml/data/
 __pycache__/
+
+# Local Android pilot registration and signing material
+app/android/app/google-services.json
+*.p12
+*.jks
+*.keystore

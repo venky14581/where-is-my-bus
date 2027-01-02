@@ -44,3 +44,13 @@ Use the **Android driver rehearsal** job to evaluate this mode. The separate sec
 After confirming End Trip, the app must return to Start Trip and both database statuses must reach `ended` within the polling window. A successful screen-off timing check alone is insufficient. If Firestore ends while the live record remains running, inspect the Android transaction and its cached snapshot. If neither ends, check connectivity and the pending end queue.
 
 This drill simulates an unavailable backend mirror while the phone can still reach both databases. It does not cover losing network access, killing the app or restarting the phone during a write.
+
+## End a trip offline and restart
+
+Run the same rehearsal with the Firebase relay enabled. Use the standard Functions setting for this scenario.
+
+```sh
+gh workflow run ci.yml --ref work -f android_run=BUILD_RUN_ID -f offline_end=true
+```
+
+The test sends the virtual phone's four Firebase ports through a temporary loopback relay. After the screen-off measurement the test terminates the relay, verifies that the last position timestamp stays constant for 31 seconds and ends the trip. Firestore must still show the trip as running before reconnection. The test force-stops the app, restores forwarding and restarts the app. Both databases must then show the original trip as ended. This isolates a Firebase connection outage from GPS availability. The emulator itself remains powered on.

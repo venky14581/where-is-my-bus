@@ -15,6 +15,7 @@
     "seed-history": "node scripts/seed-history.mjs",
     "import-routes": "node scripts/import-routes.mjs",
     "pilot-check": "node scripts/pilot-check.mjs",
+    "pilot:config": "node scripts/pilot-config.mjs",
     "load-base-data": "node scripts/load-base-data.mjs",
     "test:functions": "npm --prefix functions test",
     "test:tools": "vitest run tests/tools",
