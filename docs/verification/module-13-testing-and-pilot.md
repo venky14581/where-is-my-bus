@@ -37,6 +37,12 @@ The driver now keeps a listener attached while closing the live record. This pre
 
 [All six selected checks passed](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284). [Screenshots and timing output](https://github.com/venky14581/where-is-my-bus/actions/runs/53001485284/artifacts/18344752232) and the APK have seven-day retention. [Repeat the drill](../pilot/cloud-android.md#isolate-android-trip-closure) to test another build. Both databases were reachable during this test. See the separate Firebase interruption exercise below. Physical-device GPS and mobile-network handoffs still need field testing.
 
+## Android release signing passed with a disposable key
+
+The [ARM64 release signing rehearsal](https://github.com/venky14581/where-is-my-bus/actions/runs/53315180393/job/165111025917) built the app, verified the APK signature and matched its certificate byte for byte with the temporary signing certificate. The runner removed the private key and did not publish the release APK. This verifies the signing process only. A pilot release still requires the team's permanent key and an approved Firebase project.
+
+To repeat on `work`, run `gh workflow run ci.yml --ref work -f signing_check=true`. Before preparing an installation for riders, run `npm run pilot:config` and follow the [pilot plan](../pilot/pilot-plan.md#app). The checked-in example configuration intentionally fails the local readiness check. It contains demo settings and sample routes.
+
 ## Offline trip end and cold restart passed
 
 [Android 14 cloud rehearsal](https://github.com/venky14581/where-is-my-bus/actions/runs/53314014236/job/165107384401) · [Timing and screenshots](https://github.com/venky14581/where-is-my-bus/actions/runs/53314014236/artifacts/18472171604) · [Repeat the drill](../pilot/cloud-android.md#end-a-trip-offline-and-restart)
